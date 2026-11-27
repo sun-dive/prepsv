@@ -1,0 +1,50 @@
+# PrepSV
+
+Cash for when the network is down.
+
+**Development in progress.** Tested in desktop Chromium and Firefox; not yet on real phones.
+
+PrepSV is a BSV wallet in one HTML file. It runs only on your device, opened from its storage, with no website and
+no account. Its coins wait on a USB-C drive until you need them, and in an emergency you pay face to face: the
+payer's phone shows the payment as moving QR codes, the payee's camera reads it and checks it on the spot, and either
+side sends it to the network once the network is back.
+
+## Get it, and check it
+
+Download `prepsv.html` and `prepsv.html.sha256`. The fingerprint in the `.sha256` file must match the file's
+SHA-256. PrepSV can check a copy itself: **Check a copy of PrepSV** shows any file's fingerprint. Never type your
+words into a copy you have not checked.
+
+## How it works
+
+| | |
+|---|---|
+| **Make a wallet** | On a device in flight mode. PrepSV shows 12 words; you write them down and type them back. No wallet exists until all 12 match. A passphrase is optional |
+| **Fund it** | Send coins to its address from any wallet. Once the payment is in a block, **Make a coin file** on an online device saves the coins with their proof to a file. Copy it to the drive |
+| **In an emergency** | Copy PrepSV and the coin file to your phone, open your wallet with its 12 words, and add the coin file |
+| **Pay** | The payee asks for an amount and shows a QR code. You scan it, confirm, and show the payment. The payee scans it and sees ✓ Paid |
+| **Settle** | When the network is back, **Settle** sends every payment, oldest first, and fetches their proofs |
+
+Every payment carries its coins' history back to coins that are in a block, with their Merkle proofs and block
+headers, so a payee needs nothing in advance. No offline check can show that a coin was not also paid to someone
+else: trust stays with the people, as with an IOU, and a coin paid twice leaves the payer's own signatures as
+evidence.
+
+PrepSV's wallets are standard BIP-39 wallets at `m/44'/236'/0'/0/0`, so any wallet using that path can open one from
+its 12 words.
+
+## The code
+
+`prepsv.html` is the source: the file in this repository is the file that runs. Its notes are in `notes/prepsv.md`.
+
+```
+git config core.hooksPath tools/hooks    once per clone: each commit then refreshes the file's policy and fingerprint
+node test/run.mjs                        every test (Chromium and Firefox for the browser test)
+node tools/pharlap2.mjs --write          copy the code PrepSV shares with Phar Lap 2 again
+```
+
+`phone-check.html` shows what a phone lets a page opened from its storage do: the camera, storage, files, network.
+
+## Licence
+
+Apache License 2.0. Third-party parts and their licences are listed in `NOTICE`.

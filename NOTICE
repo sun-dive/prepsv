@@ -1,0 +1,102 @@
+PrepSV
+Copyright 2026 sun-dive
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+  This licence covers PrepSV's own code, including the code prepsv.html
+  copies from Phar Lap 2, which is sun-dive's own and is licensed here
+  under the Apache License 2.0. Third-party components are NOT covered by
+  it: what is included, who owns it, and under what terms is recorded below.
+
+----------------------------------------------------------------------
+Third-party software
+----------------------------------------------------------------------
+
+This product includes software developed by Paul Miller.
+
+  @noble/hashes 2.4.0 (sha2, legacy, hmac, pbkdf2 and their helpers)
+  Copyright (c) 2022 Paul Miller (https://paulmillr.com)
+  Licensed under the MIT License, reproduced below.
+
+  In prepsv.html: the blocks $utils, $_u64, $_md, $sha2, $legacy, $hmac and
+  $pbkdf2 of the core script, the files' text unchanged but for their
+  import and export lines (tools/pharlap2.mjs; checked by test/pin.mjs).
+
+  Used for: SHA-256, SHA-512, RIPEMD-160, HMAC and PBKDF2, which must be
+  synchronous; the browser's own crypto.subtle is asynchronous.
+
+The MIT License (MIT)
+
+Copyright (c) 2022 Paul Miller (https://paulmillr.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the “Software”), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+----------------------------------------------------------------------
+
+This product includes the QR Code generator library by Project Nayuki.
+
+  In prepsv.html: the block $qrcodegen of the core script, from Phar Lap 2's
+  src/qrcodegen.js, with its licence header kept in the file.
+
+  Used for: drawing every QR code PrepSV shows.
+
+/* 
+ * QR Code generator library (TypeScript)
+ * 
+ * Copyright (c) Project Nayuki. (MIT License)
+ * https://www.nayuki.io/page/qr-code-generator-library
+ * 
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of
+ * this software and associated documentation files (the "Software"), to deal in
+ * the Software without restriction, including without limitation the rights to
+ * use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+ * the Software, and to permit persons to whom the Software is furnished to do so,
+ * subject to the following conditions:
+ * - The above copyright notice and this permission notice shall be included in
+ *   all copies or substantial portions of the Software.
+ * - The Software is provided "as is", without warranty of any kind, express or
+ *   implied, including but not limited to the warranties of merchantability,
+ *   fitness for a particular purpose and noninfringement. In no event shall the
+ *   authors or copyright holders be liable for any claim, damages or other
+ *   liability, whether in an action of contract, tort or otherwise, arising from,
+ *   out of or in connection with the Software or the use or other dealings in the
+ *   Software.
+ */
+
+----------------------------------------------------------------------
+
+This product includes jsQR.
+
+  Copyright (c) Cosmo Wolfe (https://github.com/cozmo/jsQR)
+  Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+  In prepsv.html and phone-check.html: the script jsqr, Phar Lap 2's
+  jsqr.min.js byte for byte. It carries no header of its own, so its exact
+  upstream version is not recorded.
+
+  Used for: reading QR codes from camera frames.
+
+----------------------------------------------------------------------
+Third-party data
+----------------------------------------------------------------------
+
+  The block $wordlist_english of the core script: BIP-39's official
+  English wordlist, from bitcoin/bips, as Phar Lap 2 carries it. BIP-39 is
+  public specification text. The words are unchanged, because the standard
+  requires exactly these words in exactly this order.

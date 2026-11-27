@@ -1,0 +1,265 @@
+// © 2026 sun-dive — Apache License 2.0 (see LICENSE).
+/**
+ * prepsv.html end to end, opened from its file in two headless Chromiums, one per phone, with every outside host
+ * unresolvable. Each phone's camera is a canvas showing the other phone's screen, so a payment travels the real way:
+ * drawn as QR codes, read back by jsQR, reassembled from BRC-141 parts, and checked. WhatsOnChain and BananaBlocks are
+ * played by this test, on a made-up chain.
+ *
+ *   make a wallet (a wrong word typed back is refused) · make a coin file · open the wallet · add the coin file ·
+ *   ask, pay, receive · pay on offline · settle, parents first, and fetch the proofs · back up · close and reopen ·
+ *   check a copy of the file · a Firefox phone is paid by the Chromium one and pays it back · no script, policy or
+ *   page errors
+ *
+ *   node test/pay-browser.mjs        (CHROMIUM=…, FIREFOX=… to choose the browsers)
+ */
+import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { ROOT, loadCore, tally } from './load.mjs'
+import { chromium } from './cdp.mjs'
+import { firefox } from './bidi.mjs'
+
+const P = loadCore()
+const { ok, done } = tally('pay-browser · two phones pay each other from the file, offline')
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+const FILE = join(ROOT, 'prepsv.html')
+const PAGE = 'file://' + FILE
+const dsha = b => new Uint8Array(createHash('sha256').update(createHash('sha256').update(b).digest()).digest())
+const hexr = b => Buffer.from(b).reverse().toString('hex')
+
+const CAMERA = `(() => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 480; canvas.height = 480
+  const ctx = canvas.getContext('2d')
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 480, 480)
+  window.__feed = svg => new Promise(res => {
+    const img = new Image()
+    img.onload = () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 480, 480); ctx.drawImage(img, 20, 20, 440, 440); res(true) }
+    img.onerror = () => res(false)
+    img.src = 'data:image/svg+xml;base64,' + btoa(svg)
+  })
+  setInterval(() => { ctx.fillStyle = 'rgba(255,255,255,0.01)'; ctx.fillRect(0, 0, 1, 1) }, 50)
+  if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 480, 480); return canvas.captureStream(30) }
+})()`
+
+const chain = new Map(), blocks = new Map(), relayed = []
+function mine(raws, height) {
+  const ids = raws.map(dsha)
+  let row = [...ids], levels = []
+  while (row.length > 1) {
+    if (row.length % 2) row.push(row[row.length - 1])
+    levels.push(new Map(row.map((h, i) => [i, { flags: 0, hash: h }])))
+    const next = []
+    for (let i = 0; i < row.length; i += 2) next.push(dsha(Buffer.concat([row[i], row[i + 1]])))
+    row = next
+  }
+  if (!levels.length) { const sib = dsha(Buffer.from('sibling' + height)); levels.push(new Map([[0, { flags: 0, hash: ids[0] }], [1, { flags: 0, hash: sib }]])); row = [dsha(Buffer.concat([ids[0], sib]))] }
+  const bump = { blockHeight: height, treeHeight: levels.length, levels }
+  const h = new Uint8Array(80)
+  h.set([1, 0, 0, 0], 0); h.set(row[0], 36); h.set([0x00, 0x30, 0x6e, 0x69], 68); h.set([0xff, 0xff, 0x7f, 0x20], 72)
+  for (let n = 0; ; n++) { new DataView(h.buffer).setUint32(76, n, true); if (P.hasWork(P.readHeader(h))) break }
+  blocks.set(height, h)
+  raws.forEach((raw, i) => chain.set(P.idOf(raw), { raw, bump: P.pathOnly(bump, ids[i]) }))
+}
+const fields = (h, height) => {
+  const dv = new DataView(h.buffer, h.byteOffset)
+  return { hash: hexr(dsha(h)), height, version: dv.getUint32(0, true), previousblockhash: hexr(h.subarray(4, 36)),
+    merkleroot: hexr(h.subarray(36, 68)), time: dv.getUint32(68, true), bits: hexr(h.subarray(72, 76)), nonce: dv.getUint32(76, true) }
+}
+let nextHeight = 1000
+function network(c, p) {
+  const u = new URL(p.request.url)
+  const reply = (code, body) => c.send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: code, body: Buffer.from(body).toString('base64'),
+    responseHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'Access-Control-Allow-Origin', value: '*' },
+      { name: 'Access-Control-Allow-Headers', value: 'Content-Type' }, { name: 'Access-Control-Allow-Methods', value: 'GET, POST' }] })
+  if (p.request.method === 'OPTIONS') return reply(204, '')
+  let m
+  if (/\/tx\/(raw|broadcast)$/.test(u.pathname)) {
+    const b = JSON.parse(p.request.postData)
+    const raw = b.txhex ?? b.rawtx
+    if (!relayed.includes(raw)) relayed.push(raw)
+    return reply(200, JSON.stringify(P.idOf(P.fromHex(raw))))
+  }
+  if ((m = /\/tx\/([0-9a-f]{64})\/beef$/.exec(u.pathname))) {
+    const waiting = relayed.map(r => P.fromHex(r)).filter(r => !chain.has(P.idOf(r)))
+    if (waiting.length && relayed.some(r => P.idOf(P.fromHex(r)) === m[1])) mine(waiting, ++nextHeight)
+    const e = chain.get(m[1])
+    if (!e) return reply(404, '"not found"')
+    return reply(200, JSON.stringify(P.toHex(P.writeBeef({ bumps: [e.bump], txs: [{ raw: e.raw, bump: 0 }] }))))
+  }
+  if ((m = /\/block\/height\/(\d+)$/.exec(u.pathname))) {
+    const h = blocks.get(Number(m[1]))
+    return h ? reply(200, JSON.stringify(fields(h, Number(m[1])))) : reply(404, '{}')
+  }
+  return reply(404, '"unknown"')
+}
+
+async function phone(name) {
+  const c = await chromium(name)
+  c.downloads = await mkdtemp(join(tmpdir(), `prepsv-dl-${name}-`))
+  await c.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: c.downloads })
+  await c.send('Page.addScriptToEvaluateOnNewDocument', { source: CAMERA })
+  await c.send('Page.setInterceptFileChooserDialog', { enabled: true })
+  let next = null
+  c.pick = f => { next = f }
+  c.on('Page.fileChooserOpened', p => c.send('DOM.setFileInputFiles', { files: [next], backendNodeId: p.backendNodeId }))
+  await c.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] })
+  c.on('Fetch.requestPaused', p => network(c, p))
+  await c.send('Page.navigate', { url: PAGE })
+  await c.until("document.getElementById('home') && !document.getElementById('home').hidden", 15000, 'the home screen')
+  return c
+}
+
+const q = id => JSON.stringify(id)
+const click = (c, id) => c.ev(`document.getElementById(${q(id)}).click(), true`)
+const text = (c, id) => c.ev(`document.getElementById(${q(id)}).textContent`)
+const shown = (c, id) => c.ev(`!document.getElementById(${q(id)}).hidden`)
+const put = (c, id, v) => c.ev(`(e => { e.value = ${q(v)}; e.dispatchEvent(new Event('input')); return true })(document.getElementById(${q(id)}))`)
+const waitShown = (c, id, ms) => c.until(`!document.getElementById(${q(id)}).hidden`, ms, `${id} on ${c.name}`)
+const message = c => text(c, 'msg')
+
+async function makeWallet(c) {
+  await click(c, 'go-make'); await click(c, 'make-words')
+  const words = await c.ev("[...document.querySelectorAll('#made-words .word b')].map(b => b.textContent)")
+  await click(c, 'made-written')
+  for (let i = 0; i < 12; i++) await put(c, `cw${i + 1}`, i === 4 ? (words[4] === 'zoo' ? 'abandon' : 'zoo') : words[i])
+  await click(c, 'check-go')
+  ok(/Word 5 does not match/.test(await message(c)) && await shown(c, 'make-3') && !(await shown(c, 'make-4')), `${c.name}: a wrong word typed back makes no wallet`)
+  await put(c, 'cw5', words[4]); await click(c, 'check-go')
+  await waitShown(c, 'make-4')
+  await click(c, 'pass-go')
+  await waitShown(c, 'made')
+  const address = await text(c, 'made-address')
+  const left = await c.ev(`[...document.querySelectorAll('#check-words input')].map(i => i.value).join('') + document.getElementById('made-words').textContent`)
+  ok(P.readRequest(address) && left === '', `${c.name}: the wallet is made, and its words are gone from the page`)
+  await click(c, 'made-done')
+  return { words, address }
+}
+
+async function openWallet(c, words) {
+  await click(c, 'go-open')
+  for (let i = 0; i < 12; i++) await put(c, `ow${i + 1}`, words[i])
+  await click(c, 'open-go')
+  await waitShown(c, 'wallet')
+}
+
+const balance = async c => Number((await text(c, 'w-balance')).split(' ')[0].replace(/,/g, ''))
+
+async function newest(c, prefix, ms = 10000) {
+  for (let t = 0; t < ms; t += 100) {
+    const f = (await readdir(c.downloads)).filter(n => n.startsWith(prefix) && !n.endsWith('.crdownload'))
+    if (f.length) return join(c.downloads, f.sort().pop())
+    await sleep(100)
+  }
+  throw new Error(`${c.name}: no ${prefix}… download`)
+}
+
+async function scanInto(c, screen) {
+  await c.until("document.getElementById('scan-video').readyState >= 2", 10000, `${c.name}'s camera`)
+  for (let t = 0; t < 40000; t += 120) {
+    if (!(await shown(c, 'scan'))) return true
+    const svg = await screen()
+    if (svg) await c.ev(`__feed(${q(svg)})`)
+    await sleep(120)
+  }
+  throw new Error(`${c.name}: the scan did not finish`)
+}
+
+async function pay(payer, payee, amount) {
+  await click(payee, 'w-ask'); await put(payee, 'ask-amount', String(amount)); await click(payee, 'ask-go')
+  await waitShown(payee, 'ask-2')
+  const request = await payee.ev("document.getElementById('ask-qr').innerHTML")
+  await click(payer, 'w-pay')
+  await scanInto(payer, async () => request)
+  await waitShown(payer, 'pay')
+  ok((await text(payer, 'pay-what')).includes(`${amount.toLocaleString('en-US')} sats`), `${payer.name} reads ${payee.name}'s request for ${amount} sats from the camera`)
+  await click(payer, 'pay-go')
+  await waitShown(payer, 'frames')
+  const parts = await text(payer, 'frames-count')
+  await click(payee, 'ask-scan')
+  await scanInto(payee, () => payer.ev("document.getElementById('frames-qr').innerHTML"))
+  await waitShown(payee, 'result')
+  const said = await text(payee, 'result-text')
+  ok(said === `✓ Paid: ${amount.toLocaleString('en-US')} sats (${(amount / 1e8).toFixed(8).replace(/0+$/, '')} BSV).`, `${payee.name} reads the payment from ${parts.toLowerCase()} and says: ${said}`)
+  await click(payee, 'result-back'); await click(payer, 'frames-done')
+}
+
+const phones = []
+try {
+  const A = await phone('A'), B = await phone('B')
+  phones.push(A, B)
+  console.log('1 · make two wallets')
+  const a = await makeWallet(A), b = await makeWallet(B)
+  ok(a.address !== b.address, 'two wallets, two addresses')
+
+  console.log('2 · fund A and make its coin file')
+  const funding = new P.Tx(1, [{ txid: dsha(Buffer.from('outside')), vout: 0, script: new Uint8Array(0), sequence: 0xffffffff }],
+    [{ value: 100000, script: P.scriptForAddress(a.address) }], 0).serialize()
+  mine([funding], nextHeight)
+  await click(A, 'go-coinfile'); await put(A, 'cf-address', a.address); await put(A, 'cf-txid', P.idOf(funding)); await click(A, 'cf-go')
+  await A.until("/Coin file saved/.test(document.getElementById('msg').textContent)", 15000, 'the coin file')
+  const coinFile = await newest(A, 'prepsv-coins-')
+  ok(JSON.parse(await readFile(coinFile, 'utf8')).headers.length === 1, 'the coin file carries the funding payment, its proof and its block header')
+
+  console.log('3 · open the wallets; add the coin file')
+  await openWallet(A, a.words); await openWallet(B, b.words)
+  A.pick(coinFile); await click(A, 'w-add-coins')
+  await A.until("/Added/.test(document.getElementById('msg').textContent)", 10000, 'the coins')
+  ok(await balance(A) === 100000 && await balance(B) === 0, 'A holds 100,000 sats from the drive; B holds none')
+
+  console.log('4 · A pays B 30,000, then B pays A 5,000 from that unsettled coin')
+  await pay(A, B, 30000)
+  const fee1 = 100000 - 30000 - await balance(A)
+  ok(await balance(B) === 30000 && fee1 > 0 && fee1 < 40, `balances: B 30,000; A paid a ${fee1}-sat fee`)
+  await pay(B, A, 5000)
+  const fee2 = 30000 - 5000 - await balance(B)
+  ok(await balance(A) === 100000 - 30000 - fee1 + 5000, 'A checked the whole history and holds its change plus 5,000')
+
+  console.log('5 · settle on A')
+  await click(A, 'w-settle')
+  await A.until("/Done\\./.test(document.getElementById('settle-log').textContent)", 20000, 'settling')
+  const log = await text(A, 'settle-log')
+  ok((log.match(/accepted by/g) ?? []).length === 2 && /is in block 1,001/.test(log), 'both payments sent and found in a block')
+  const order = relayed.map(r => P.Tx.parse(P.fromHex(r)))
+  ok(order.length === 2 && P.idOf(order[1].inputs[0].txid.slice().reverse().reverse()) !== null && order[1].inputs.some(i => Buffer.from(i.txid).reverse().toString('hex') === P.idOf(P.fromHex(relayed[0]))), 'the parent was sent before the payment that spends it')
+  await click(A, 'settle-back')
+  ok(/Everything is sent/.test(await text(A, 'w-unsettled')), 'A has nothing left to send')
+
+  console.log('6 · back up, close and reopen')
+  await click(A, 'w-backup')
+  const backup = JSON.parse(await readFile(await newest(A, 'prepsv-backup-'), 'utf8'))
+  ok(backup.prepsv === 'backup' && backup.data && !JSON.stringify(backup).includes(a.address), 'the backup is sealed: not even the address shows')
+  const kept = await balance(A)
+  await click(A, 'w-close'); await openWallet(A, a.words)
+  ok(await balance(A) === kept, 'closed and reopened, A has the same balance')
+
+  console.log('7 · check a copy')
+  await click(A, 'w-close'); await click(A, 'go-check')
+  A.pick(FILE); await click(A, 'check-pick')
+  await A.until("document.getElementById('check-hash').textContent !== ''", 10000, 'the hash')
+  const published = readFileSync(join(ROOT, 'prepsv.html.sha256'), 'utf8').split(' ')[0]
+  await put(A, 'check-want', published)
+  ok((await text(A, 'check-result')).startsWith('✓ The same'), 'the file checks against prepsv.html.sha256')
+  await put(A, 'check-want', published.replace(/^./, c => (c === '0' ? '1' : '0')))
+  ok((await text(A, 'check-result')).startsWith('✗ Not the same'), 'a different fingerprint is called out')
+
+  console.log('8 · a Firefox phone: paid by A, then pays A back')
+  const Fx = await firefox('F', { preload: CAMERA })
+  phones.push(Fx)
+  Fx.downloads = await mkdtemp(join(tmpdir(), 'prepsv-dl-F-'))
+  await Fx.go(PAGE)
+  await Fx.until("document.getElementById('home') && !document.getElementById('home').hidden", 15000, 'the home screen in Firefox')
+  const f = await makeWallet(Fx)
+  await openWallet(Fx, f.words)
+  await click(A, 'w-close'); await openWallet(A, a.words)
+  await pay(A, Fx, 20000)
+  ok(await balance(Fx) === 20000, 'Firefox holds the 20,000 sats Chromium paid it')
+  await pay(Fx, A, 3000)
+  ok(await balance(Fx) < 17000 && await balance(Fx) > 16900, 'Firefox paid 3,000 back from its unsettled coin, with change')
+
+  for (const c of phones) ok(c.problems.length === 0, `${c.name}: no script, policy or page errors (${c.problems.slice(0, 3).join(' | ')})`)
+} catch (e) { ok(false, 'stopped: ' + e.message) }
+for (const c of phones) { await c.close(); await rm(c.downloads, { recursive: true, force: true }) }
+done()

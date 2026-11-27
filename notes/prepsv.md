@@ -1,0 +1,82 @@
+# prepsv.html
+
+The wallet is this one file. It carries no notes, so they are here.
+
+## The three scripts
+
+| Script | What it is |
+|---|---|
+| `core` | Everything that is not the page: keys, coins, BEEF, payments, the QR transport, sealing. Defines one name, `PrepSV`. `test/load.mjs` runs this text in Node |
+| `jsqr` | Phar Lap 2's `jsqr.min.js`, byte for byte. Reads QR codes from camera frames where the browser has no `BarcodeDetector` |
+| `screens` | The page: one `<section>` per screen, shown one at a time |
+
+The policy in the page's `<meta>` names the three scripts and the style block by their SHA-256 and lets the page
+reach only WhatsOnChain and BananaBlocks. `tools/hash.mjs` writes it, and `prepsv.html.sha256`, on every commit.
+
+## The core: copied from Phar Lap 2
+
+The start of `core` is Phar Lap 2's code, one block per module, in the order of `PARTS` in `tools/pharlap2.mjs`:
+noble-hashes, then `impl/js` (bytes, secp256k1, rfc6979, ecdsa, bip32, address, the BIP-39 wordlist, bip39, script,
+transaction, coins, signer), then `src/qrcodegen.js` and `src/qr.js`.
+
+Each block is the module's text with three changes and no others:
+- Phar Lap 2's copyright line is dropped (this file is Apache 2.0);
+- `import { a, b as c } from './x.mjs'` becomes `const { a, b: c } = $x`;
+- `export` is dropped, and the block returns what the module exported.
+
+`test/pin.mjs` rebuilds every block from Phar Lap 2 and fails if the page's differs. To take a change from Phar Lap 2:
+`node tools/pharlap2.mjs --write`.
+
+## The core: PrepSV's own
+
+| Part | What it does |
+|---|---|
+| `Reader`, `rawTxAt` | Reads bytes in order; finds where a raw transaction ends inside a larger structure |
+| `readBump`, `writeBump`, `bumpPath`, `pathOnly` | BRC-74 Merkle paths. `bumpPath` walks one txid up to the root, computing any sibling the path leaves out; `pathOnly` cuts a path covering many txids down to one |
+| `readHeader`, `hasWork`, `headerFromFields` | The 80-byte block header: its Merkle root at bytes 36 to 67, its target from `bits`. `headerFromFields` rebuilds the bytes from WhatsOnChain's JSON and refuses them unless they hash to the block's ID |
+| `readBeef`, `writeBeef` | BEEF V1 (BRC-62) and V2 (BRC-96) read; V1 written, with the Atomic prefix (BRC-95) for a payment. The subject ID is written in wire order and read in either order, since BRC-95 does not fix one |
+| `writePayment`, `readPayment` | A payment: `PSV1`, the Atomic BEEF, then the 80-byte headers of its proofs' blocks. A plain Atomic BEEF from another wallet is read as a payment with no headers |
+| `checkPayment` | The payee's checks, below |
+| `Store` | The transactions a wallet holds, each with its proof once mined, and block headers by Merkle root. `history` lists a transaction's unmined ancestry, parents first; `atomic` writes it as a payment |
+| `Wallet` | One seed's wallet: its coins are the outputs to its address that no held transaction spends. `pay` selects coins at 100 sat/KB (`coins.select`), signs (`Signer.signP2PKH`) and returns the payment. `receive` checks and keeps one |
+| `keysFor`, `seal`, `unseal` | Storage, below |
+| `makeCoinFile`, `fetchProof`, `relayBroadcast` | The only network code. A coin file is fetched once, from WhatsOnChain's BEEF for the funding transaction and its block's header. `relayBroadcast` is Phar Lap 2's: WhatsOnChain and BananaBlocks, the first to accept wins |
+| `AgEncoder`, `AgDecoder`, `crc32`, `blocksForPart` | BRC-141, from its specification. The decoder follows §7 and §8: it locks onto one session, switches only after three parts of another in a row, pins the block size, peels coded parts, bounds what it buffers, and emits nothing until the CRC-32 of the whole matches |
+| `readRequest`, `requestText`, `satsOf` | The request QR: `bitcoin:<address>?amount=<BSV>`, Phar Lap 2's `bsvPaymentUri`. Amounts become sats by their digits, never by floating point |
+
+## What the payee checks
+
+The payee holds nothing in advance, so everything comes from the payment:
+- every transaction is carried whole, none is 64 bytes, none appears twice;
+- the subject is there, every transaction is in its history, and parents come before children;
+- a mined transaction's proof hashes to the Merkle root of a block header the payment carries, and that header has
+  its proof of work;
+- an unmined transaction has no lock time and final sequences; each input spends a plain-address coin the payment
+  carries, signed `SIGHASH_ALL | FORKID` by the key that coin pays, and checked with `Signer.verifyInput`; it pays
+  out no more than it takes in;
+- the subject pays this wallet's address at least the amount asked;
+- no coin it spends is spent by a different transaction this wallet already holds. A coin paid twice is kept as
+  evidence, its later payment marked disputed and not counted.
+
+What no offline check can show: that a coin was not also paid to someone else, or that a proof's block is in the
+longest chain. Settling, once online, finds both.
+
+## Storage
+
+In Chromium, every page opened from a file has the origin `file://` and shares its storage: another HTML file opened
+later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apart). So:
+- the seed is never stored. It is typed when the wallet is opened and lives only in the page;
+- everything else is sealed: AES-GCM under a key derived from the seed (`HMAC-SHA256(seed, "prepsv storage key")`),
+  filed under `HMAC-SHA256(seed, "prepsv wallet id")`. Another page can delete the record but cannot read or change
+  it, and the backup file is the same sealed record.
+
+## The screens
+
+- Making a wallet shows 12 words from 16 random bytes and makes no wallet until all 12 are typed back. The words
+  leave the page when the address is shown.
+- Scanning: the camera's frames are read with `BarcodeDetector` where the browser has it, otherwise jsQR. A request
+  scan ignores codes that are not a request or an address and keeps looking.
+- A payment is shown as BRC-141 parts of `FRAME_BYTES` = 200 bytes, one every `FRAME_MS` = 250 ms, looping over
+  nine times as many parts as it has blocks, so a payee that missed any can always complete.
+- A coin file whose funding transaction is over `BIG_COIN` = 2,000 bytes says so: every payment from it carries
+  that transaction.
