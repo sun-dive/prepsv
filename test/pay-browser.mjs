@@ -7,7 +7,7 @@
  *
  *   make a wallet (a wrong word typed back is refused) · make a coin file · open the wallet · add the coin file ·
  *   ask, pay, receive · pay on offline · settle, parents first, and fetch the proofs · back up · close and reopen ·
- *   check a copy of the file · a Firefox phone is paid by the Chromium one and pays it back · no script, policy or
+ *   check a copy of the file · the way back to the main menu · a Firefox phone is paid by the Chromium one and pays it back · no script, policy or
  *   page errors
  *
  *   node test/pay-browser.mjs        (CHROMIUM=…, FIREFOX=… to choose the browsers)
@@ -183,7 +183,7 @@ async function pay(payer, payee, amount) {
   await waitShown(payee, 'result')
   const said = await text(payee, 'result-text')
   ok(said === `✓ Paid: ${amount.toLocaleString('en-US')} sats (${(amount / 1e8).toFixed(8).replace(/0+$/, '')} BSV).`, `${payee.name} reads the payment from ${parts.toLowerCase()} and says: ${said}`)
-  await click(payee, 'result-back'); await click(payer, 'frames-done')
+  await click(payee, 'to-menu'); await click(payer, 'frames-done')
 }
 
 const phones = []
@@ -224,7 +224,7 @@ try {
   ok((log.match(/accepted by/g) ?? []).length === 2 && /is in block 1,001/.test(log), 'both payments sent and found in a block')
   const order = relayed.map(r => P.Tx.parse(P.fromHex(r)))
   ok(order.length === 2 && P.idOf(order[1].inputs[0].txid.slice().reverse().reverse()) !== null && order[1].inputs.some(i => Buffer.from(i.txid).reverse().toString('hex') === P.idOf(P.fromHex(relayed[0]))), 'the parent was sent before the payment that spends it')
-  await click(A, 'settle-back')
+  await click(A, 'to-menu')
   ok(/Everything is sent/.test(await text(A, 'w-unsettled')), 'A has nothing left to send')
 
   console.log('6 · back up, close and reopen')
@@ -245,7 +245,20 @@ try {
   await put(A, 'check-want', published.replace(/^./, c => (c === '0' ? '1' : '0')))
   ok((await text(A, 'check-result')).startsWith('✗ Not the same'), 'a different fingerprint is called out')
 
-  console.log('8 · a Firefox phone: paid by A, then pays A back')
+  console.log('8 · the way back to the main menu')
+  ok(await shown(A, 'to-menu'), 'a screen other than the main menu offers Main menu')
+  await click(A, 'to-root')
+  ok(await shown(A, 'home') && !(await shown(A, 'to-menu')), 'with no wallet open, the header goes home, where Main menu is not needed')
+  await click(A, 'go-make'); await click(A, 'make-words')
+  await click(A, 'to-menu')
+  ok(await shown(A, 'home') && await text(A, 'made-words') === '', 'leaving a wallet half made goes home, and its words are wiped from the page')
+  await click(B, 'w-ask')
+  await click(B, 'to-menu')
+  ok(await shown(B, 'wallet') && !(await shown(B, 'to-menu')), 'with a wallet open, Main menu goes back to the wallet')
+  const exits = await B.ev(`[...document.querySelectorAll('main > section')].map(sec => sec.id + ':' + [...sec.querySelectorAll('button')].map(b => b.textContent).join('|'))`)
+  ok(!exits.some(e => /(^|[:|])Back/.test(e)), `no screen keeps a Back button beside Main menu (${exits.filter(e => /Back/.test(e)).join('; ')})`)
+
+  console.log('9 · a Firefox phone: paid by A, then pays A back')
   const Fx = await firefox('F', { preload: CAMERA })
   phones.push(Fx)
   Fx.downloads = await mkdtemp(join(tmpdir(), 'prepsv-dl-F-'))

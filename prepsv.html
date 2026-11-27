@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LvZGO79kFr4mpvZFQDwnJAESsBSYHcvMO+HVh34ga0k=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-z0f2bv1FXuS4DpPncGAYSZgdrLaS7T8gNF6iThhezSM='; style-src 'sha256-aryQo4Tl7lbyQk9Kx7vX2z4qKmIunLSQ6VrtxYyV5PM='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LvZGO79kFr4mpvZFQDwnJAESsBSYHcvMO+HVh34ga0k=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-2tAgQEMyV3omPT8avh+HyMK4dhrRMLxO3Ahi+QQs7Qc='; style-src 'sha256-7clLZxdZrPFo+kW6L/GEAkMAWwrogBkOaTOVcN8CSg8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -11,7 +11,7 @@
 * { box-sizing: border-box }
 body { margin: 0 auto; max-width: 34em; padding: 16px; background: var(--bg); color: var(--fg); font: 18px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif }
 header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px }
-h1 { font-size: 26px; margin: 0; letter-spacing: 0.02em }
+h1 { font-size: 26px; margin: 0; letter-spacing: 0.02em; cursor: pointer }
 h2 { font-size: 21px; margin: 4px 0 12px }
 p { margin: 0 0 12px }
 .muted { color: var(--muted) }
@@ -41,7 +41,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 </style>
 </head>
 <body>
-<header><h1>PrepSV</h1><span class="muted small" id="version"></span></header>
+<header><h1 id="to-root" role="button" tabindex="0" aria-label="Main menu">PrepSV</h1><span class="muted small" id="version"></span></header>
 <div id="msg" class="msg" hidden></div>
 <main>
 
@@ -59,7 +59,6 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <div id="make-1">
     <p>You will get 12 words. Write them on paper, in order. Anyone with the words can spend the coins, and nobody can recover the coins without them.</p>
     <button id="make-words">Show my 12 words</button>
-    <button class="second" data-home>Back</button>
   </div>
   <div id="make-2" hidden>
     <p>Write these down now, in order.</p>
@@ -94,7 +93,6 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <div id="open-words" class="words"></div>
   <p><input id="open-pass" type="password" placeholder="Passphrase, if it has one" autocomplete="off"></p>
   <button id="open-go">Open</button>
-  <button class="second" data-home>Back</button>
 </section>
 
 <section id="wallet" hidden>
@@ -120,7 +118,6 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <h2>My address</h2>
   <div id="a-qr" class="qr"></div>
   <p id="a-address" class="mono"></p>
-  <button id="a-back">Back</button>
 </section>
 
 <section id="ask" hidden>
@@ -136,7 +133,6 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
     <div id="ask-qr" class="qr"></div>
     <button id="ask-scan">Scan their payment</button>
   </div>
-  <button class="second" id="ask-back">Back</button>
 </section>
 
 <section id="pay" hidden>
@@ -157,19 +153,16 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 
 <section id="result" hidden>
   <p id="result-text" class="big"></p>
-  <button id="result-back">Back to the wallet</button>
 </section>
 
 <section id="history" hidden>
   <h2>History</h2>
   <ul id="history-list" class="log"></ul>
-  <button id="history-back">Back</button>
 </section>
 
 <section id="settle" hidden>
   <h2>Settle</h2>
   <ul id="settle-log" class="log"></ul>
-  <button id="settle-back">Back</button>
 </section>
 
 <section id="coinfile" hidden>
@@ -179,7 +172,6 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <button id="cf-scan" class="second">Scan the address</button>
   <p><input id="cf-txid" placeholder="The payment's transaction ID" autocomplete="off" spellcheck="false"></p>
   <button id="cf-go">Make the coin file</button>
-  <button class="second" data-home>Back</button>
 </section>
 
 <section id="check" hidden>
@@ -189,7 +181,6 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <p id="check-hash" class="mono"></p>
   <p><input id="check-want" placeholder="Paste the published fingerprint" autocomplete="off" spellcheck="false"></p>
   <p id="check-result"></p>
-  <button class="second" data-home>Back</button>
 </section>
 
 <section id="scan" hidden>
@@ -200,6 +191,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 </section>
 
 </main>
+<button id="to-menu" class="second" hidden>Main menu</button>
 <datalist id="wordlist"></datalist>
 <footer>PrepSV runs only on this device. Apache License 2.0.</footer>
 <script id="core">
@@ -4970,8 +4962,16 @@ function show(id) {
   stopFrames()
   stopCamera()
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id
+  $('to-menu').hidden = ['home', 'wallet', 'made', 'pay', 'frames', 'scan'].includes(id)
   say('')
   window.scrollTo(0, 0)
+}
+
+function toRoot() {
+  made = null
+  $('made-words').textContent = ''
+  for (const input of document.querySelectorAll('#check-words input, #open-words input, #make input, #open input')) input.value = ''
+  open ? showWallet() : show('home')
 }
 
 function say(text, kind = '') {
@@ -5147,7 +5147,6 @@ function showWallet() {
 
 $('w-close').onclick = () => { open = null; show('home'); say('Wallet closed. Its words are gone from this page.', 'ok') }
 $('w-show-address').onclick = () => { show('address'); $('a-address').textContent = open.wallet.address; qrInto($('a-qr'), open.wallet.address) }
-$('a-back').onclick = showWallet
 
 $('w-add-coins').onclick = async () => {
   const f = await pickFile()
@@ -5206,8 +5205,6 @@ $('pay-go').onclick = async () => {
   } catch (e) { fail(e) }
 }
 $('pay-cancel').onclick = showWallet
-$('ask-back').onclick = showWallet
-$('result-back').onclick = showWallet
 
 function showFrames(bytes, caption) {
   show('frames')
@@ -5249,7 +5246,6 @@ $('w-history').onclick = () => {
   }
   if (!list.children.length) list.textContent = 'Nothing yet.'
 }
-$('history-back').onclick = showWallet
 
 $('w-settle').onclick = async () => {
   const w = open.wallet
@@ -5283,7 +5279,6 @@ $('w-settle').onclick = async () => {
   }
   line('Done.')
 }
-$('settle-back').onclick = showWallet
 
 $('w-backup').onclick = async () => {
   const rec = await P.seal(open.key, open.wallet.toJSON())
@@ -5350,7 +5345,9 @@ const compare = () => {
 }
 $('check-want').oninput = compare
 
-for (const b of document.querySelectorAll('[data-home]')) b.onclick = () => show('home')
+$('to-menu').onclick = toRoot
+$('to-root').onclick = toRoot
+$('to-root').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toRoot() } }
 
 function scan(mode, done) {
   show('scan')
