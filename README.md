@@ -20,8 +20,8 @@ words into a copy you have not checked.
 | | |
 |---|---|
 | **Make a wallet** | On a device in flight mode. PrepSV shows 12 words; you write them down and type them back. No wallet exists until all 12 match. A passphrase is optional |
-| **Fund it** | Send coins to its address from any wallet. Once the payment is in a block, **Make a coin file** on an online device saves the coins with their proof to a file. Copy it to the drive |
-| **In an emergency** | Copy PrepSV and the coin file to your phone, open your wallet with its 12 words, and add the coin file |
+| **Fund it** | Send coins to its address from any wallet. Once the payment is in a block, **Make coins spendable offline** on an online device saves the coins with their proof to a file. Copy it to the drive |
+| **In an emergency** | Copy PrepSV and the coins' file to your phone, open your wallet with its 12 words, and tap **Load offline coins** |
 | **Pay** | The payee asks for an amount and shows a QR code. You scan it, confirm, and show the payment. The payee scans it and sees ✓ Paid |
 | **Settle** | When the network is back, **Settle** sends every payment, oldest first, and fetches their proofs |
 

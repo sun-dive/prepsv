@@ -199,7 +199,7 @@ try {
     [{ value: 100000, script: P.scriptForAddress(a.address) }], 0).serialize()
   mine([funding], nextHeight)
   await click(A, 'go-coinfile'); await put(A, 'cf-address', a.address); await put(A, 'cf-txid', P.idOf(funding)); await click(A, 'cf-go')
-  await A.until("/Coin file saved/.test(document.getElementById('msg').textContent)", 15000, 'the coin file')
+  await A.until("/can now be spent offline/.test(document.getElementById('msg').textContent)", 15000, 'the coin file')
   const coinFile = await newest(A, 'prepsv-coins-')
   ok(JSON.parse(await readFile(coinFile, 'utf8')).headers.length === 1, 'the coin file carries the funding payment, its proof and its block header')
 

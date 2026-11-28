@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LvZGO79kFr4mpvZFQDwnJAESsBSYHcvMO+HVh34ga0k=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-2tAgQEMyV3omPT8avh+HyMK4dhrRMLxO3Ahi+QQs7Qc='; style-src 'sha256-7clLZxdZrPFo+kW6L/GEAkMAWwrogBkOaTOVcN8CSg8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/DlqIJdMyKItH5IkbDZmesyo+2iDkVVxCg9aOa/Maac=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-rozaQ5p5Gb2r+pcbGUM+9BW3t6n5/bZAgpivsEy2Va0='; style-src 'sha256-7clLZxdZrPFo+kW6L/GEAkMAWwrogBkOaTOVcN8CSg8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -49,7 +49,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <p>Cash for when the network is down. Make a wallet, keep its coins on a drive, and pay face to face by QR code.</p>
   <button id="go-open">Open my wallet</button>
   <button id="go-make" class="second">Make a new wallet</button>
-  <button id="go-coinfile" class="second">Make a coin file (online)</button>
+  <button id="go-coinfile" class="second">Make coins spendable offline (online)</button>
   <button id="go-check" class="second">Check a copy of PrepSV</button>
 </section>
 
@@ -80,7 +80,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 
 <section id="made" hidden>
   <h2>Your wallet's address</h2>
-  <p>Send coins to this address from any wallet. Then use <b>Make a coin file</b> on an online device to put them on the drive.</p>
+  <p>Send coins to this address from any wallet. Then use <b>Make coins spendable offline</b> on an online device to put them on the drive.</p>
   <div id="made-qr" class="qr"></div>
   <p id="made-address" class="mono"></p>
   <button id="made-save" class="second">Save the address to a file</button>
@@ -104,7 +104,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   </div>
   <button id="w-ask">Ask to be paid</button>
   <button id="w-pay">Pay</button>
-  <button id="w-add-coins" class="second">Add a coin file</button>
+  <button id="w-add-coins" class="second">Load offline coins</button>
   <button id="w-history" class="second">History</button>
   <button id="w-show-address" class="second">Show my address</button>
   <button id="w-settle" class="second">Settle (online)</button>
@@ -166,12 +166,12 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 </section>
 
 <section id="coinfile" hidden>
-  <h2>Make a coin file</h2>
+  <h2>Make coins spendable offline</h2>
   <p>On an online device. Pay the cold wallet's address from any wallet, wait until the payment is in a block, then give its address and the payment's transaction ID.</p>
   <p><input id="cf-address" placeholder="The cold wallet's address" autocomplete="off" spellcheck="false"></p>
   <button id="cf-scan" class="second">Scan the address</button>
   <p><input id="cf-txid" placeholder="The payment's transaction ID" autocomplete="off" spellcheck="false"></p>
-  <button id="cf-go">Make the coin file</button>
+  <button id="cf-go">Save the coins to a file</button>
 </section>
 
 <section id="check" hidden>
@@ -4636,7 +4636,7 @@ class Wallet {
       const tx = Tx.parse(t.raw)
       for (const o of tx.outputs) if (equals(o.script, this.script)) found += o.value
     }
-    if (!found) throw new Error(`this coin file pays ${file.address ?? 'another address'}, not this wallet (${this.address})`)
+    if (!found) throw new Error(`this file pays ${file.address ?? 'another address'}, not this wallet (${this.address})`)
     for (const t of beef.txs) if (t.raw) this.store.add(t.raw, t.bump === null ? null : beef.bumps[t.bump])
     for (const h of file.headers ?? []) this.store.addHeader(h)
     return found
@@ -5322,7 +5322,7 @@ $('cf-go').onclick = async () => {
     say('Asking WhatsOnChain for that payment…')
     const r = await P.makeCoinFile(address, $('cf-txid').value)
     download(`prepsv-coins-${address.slice(0, 8)}-${$('cf-txid').value.trim().slice(0, 8)}.json`, r.text, 'application/json')
-    say(`Coin file saved: ${amountText(r.value)}. Copy it to the cold wallet's drive.` +
+    say(`Saved. ${amountText(r.value)} can now be spent offline. Copy the file to the cold wallet's drive.` +
       (r.size > BIG_COIN ? ` Its funding transaction is ${fmt(r.size)} bytes, so every payment from it carries that much and takes longer to show.` : ''), 'ok')
   } catch (e) { fail(e) }
 }
