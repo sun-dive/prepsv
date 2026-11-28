@@ -238,6 +238,14 @@ try {
   await click(A, 'w-close'); await openWallet(A, a.words)
   ok(await balance(A) === kept, 'closed and reopened, A has the same balance')
   await click(A, 'w-close'); await click(A, 'go-open')
+  const offered = () => A.ev("[...document.getElementById('wordlist').options].map(o => o.value).join(' ')")
+  for (const typed of ['d', 'da', 'Dawn']) {
+    await put(A, 'ow1', typed)
+    const want = P.words().filter(w => w.startsWith(typed.toLowerCase())).join(' ')
+    ok(want !== '' && await offered() === want, `typing "${typed}" offers only the words starting with it (${want.split(' ').length})`)
+  }
+  await put(A, 'ow1', '')
+  ok(await offered() === '', 'an empty box offers no words')
   await paste(A, 'ow1', [...a.words, 'abandon'].join(' '))
   ok(/That is 13 words/.test(await message(A)) && (await boxes(A, 'open-words')).trim() === '', 'thirteen words pasted are refused, and no box is filled')
   await paste(A, 'ow4', a.words.map((w, i) => `${i + 1}. ${w}`).join('\n'))

@@ -76,6 +76,8 @@ later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apar
 
 - Making a wallet shows 12 words from 16 random bytes and makes no wallet until all 12 are typed back. The words
   leave the page when the address is shown. Those boxes never spread a paste across them: each word is typed.
+- Each word box offers only the words starting with what is typed in it ("d" 112, "da" 10, "daw" 1), through the
+  browser's own suggestion list, refilled as each letter is typed; an empty box offers none.
 - Opening a wallet: pasting several words into a box fills the boxes from there; all 12 fill from box 1, wherever
   they are pasted. List numbers (`1.`, `2)`) and commas are dropped; more than 12 words are refused.
 - The key (WIF): **Save my key** writes `prepsv-key-<address>.txt`, a line naming the address, then the WIF. Opening

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2A4ZGhrl9+Ignl75zbkioxZdRw+zJBZ/cF7kTXLpk2k=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-QxyjhTk5XoTLbh7mhaeYIrb7ywtysoHoUDHio3iG6q8='; style-src 'sha256-7clLZxdZrPFo+kW6L/GEAkMAWwrogBkOaTOVcN8CSg8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2A4ZGhrl9+Ignl75zbkioxZdRw+zJBZ/cF7kTXLpk2k=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-wy0vAi18/mJn4RgZ/B4TC3VJ2b7Edp1bkan9oSSEZ3A='; style-src 'sha256-7clLZxdZrPFo+kW6L/GEAkMAWwrogBkOaTOVcN8CSg8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -5045,6 +5045,12 @@ async function saveWallet() {
   await dbPut(open.id, await P.seal(open.key, open.wallet.toJSON()))
 }
 
+function suggest(typed) {
+  const start = typed.trim().toLowerCase()
+  const fit = start ? P.words().filter(w => w.startsWith(start)) : []
+  $('wordlist').replaceChildren(...fit.map(w => { const o = document.createElement('option'); o.value = w; return o }))
+}
+
 function wordInputs(box, prefix) {
   box.textContent = ''
   for (let i = 1; i <= 12; i++) {
@@ -5058,6 +5064,8 @@ function wordInputs(box, prefix) {
     input.autocomplete = 'off'
     input.autocapitalize = 'none'
     input.spellcheck = false
+    input.addEventListener('input', () => suggest(input.value))
+    input.addEventListener('focus', () => suggest(input.value))
     label.append(n, input)
     box.append(label)
   }
@@ -5474,8 +5482,6 @@ function stopCamera() {
 }
 
 {
-  const list = $('wordlist')
-  for (const w of P.words()) { const o = document.createElement('option'); o.value = w; list.append(o) }
   $('version').textContent = `v${VERSION}`
   show('home')
 }
