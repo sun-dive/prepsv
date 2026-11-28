@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/DlqIJdMyKItH5IkbDZmesyo+2iDkVVxCg9aOa/Maac=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-2ydOQ6KecTvtbpY4Ue1P+55QfnjUJ4sjIYOv7hkule8='; style-src 'sha256-7clLZxdZrPFo+kW6L/GEAkMAWwrogBkOaTOVcN8CSg8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/DlqIJdMyKItH5IkbDZmesyo+2iDkVVxCg9aOa/Maac=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-N304IzGmATVcaL6xevwV/x/FxZOAfBTKGhhjhwxEZbo='; style-src 'sha256-7clLZxdZrPFo+kW6L/GEAkMAWwrogBkOaTOVcN8CSg8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -89,7 +89,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 
 <section id="open" hidden>
   <h2>Open my wallet</h2>
-  <p>Type your 12 words, and the passphrase if it has one. They stay in this page only while it is open.</p>
+  <p>Type your 12 words, or paste all 12 into the first box, and the passphrase if it has one. They stay in this page only while it is open.</p>
   <div id="open-words" class="words"></div>
   <p><input id="open-pass" type="password" placeholder="Passphrase, if it has one" autocomplete="off"></p>
   <button id="open-go">Open</button>
@@ -5049,6 +5049,21 @@ function wordInputs(box, prefix) {
   }
 }
 
+function spreadPaste(prefix, after) {
+  for (let i = 1; i <= 12; i++) $(`${prefix}${i}`).onpaste = e => {
+    const words = (e.clipboardData?.getData('text') ?? '').split(/[\s,]+/).filter(w => w && !/^\d+[.):]?$/.test(w))
+    if (words.length < 2) return
+    e.preventDefault()
+    if (words.length > 12) { say(`That is ${words.length} words. A PrepSV wallet has 12.`, 'bad'); return }
+    const from = words.length === 12 ? 1 : i
+    const filled = words.slice(0, 13 - from)
+    filled.forEach((w, k) => { $(`${prefix}${from + k}`).value = w })
+    const next = from + filled.length
+    next > 12 ? after.focus() : $(`${prefix}${next}`).focus()
+    say('')
+  }
+}
+
 const wordsFrom = prefix => Array.from({ length: 12 }, (_, i) => $(`${prefix}${i + 1}`).value)
 const clearWords = prefix => { for (let i = 1; i <= 12; i++) $(`${prefix}${i}`).value = '' }
 
@@ -5117,7 +5132,7 @@ $('pass-go').onclick = () => {
 $('made-save').onclick = () => download(`prepsv-address-${made.address.slice(0, 8)}.txt`, made.address + '\n', 'text/plain')
 $('made-done').onclick = () => { made = null; show('home') }
 
-$('go-open').onclick = () => { show('open'); wordInputs($('open-words'), 'ow'); $('open-pass').value = '' }
+$('go-open').onclick = () => { show('open'); wordInputs($('open-words'), 'ow'); spreadPaste('ow', $('open-pass')); $('open-pass').value = '' }
 
 $('open-go').onclick = async () => {
   try {

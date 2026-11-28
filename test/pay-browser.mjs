@@ -6,7 +6,8 @@
  * played by this test, on a made-up chain.
  *
  *   make a wallet (a wrong word typed back is refused) · make coins spendable offline · open the wallet · load them ·
- *   ask, pay, receive · pay on offline · settle, parents first, and fetch the proofs · back up · close and reopen ·
+ *   ask, pay, receive · pay on offline · settle, parents first, and fetch the proofs · back up · close and reopen, typed
+ *   and pasted ·
  *   check a copy of the file · the way back to the main menu · a Firefox phone is paid by the Chromium one and pays it back ·
  *   a phone with no camera · Stop goes back to where the scan began · no script, policy or page errors
  *
@@ -119,6 +120,8 @@ const shown = (c, id) => c.ev(`!document.getElementById(${q(id)}).hidden`)
 const put = (c, id, v) => c.ev(`(e => { e.value = ${q(v)}; e.dispatchEvent(new Event('input')); return true })(document.getElementById(${q(id)}))`)
 const waitShown = (c, id, ms) => c.until(`!document.getElementById(${q(id)}).hidden`, ms, `${id} on ${c.name}`)
 const message = c => text(c, 'msg')
+const paste = (c, id, s) => c.ev(`(e => { const d = new DataTransfer(); d.setData('text/plain', ${q(s)}); e.focus(); e.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); return true })(document.getElementById(${q(id)}))`)
+const boxes = (c, box) => c.ev(`[...document.querySelectorAll('#${box} input')].map(i => i.value).join(' ')`)
 
 async function makeWallet(c) {
   await click(c, 'go-make'); await click(c, 'make-words')
@@ -234,6 +237,13 @@ try {
   const kept = await balance(A)
   await click(A, 'w-close'); await openWallet(A, a.words)
   ok(await balance(A) === kept, 'closed and reopened, A has the same balance')
+  await click(A, 'w-close'); await click(A, 'go-open')
+  await paste(A, 'ow1', [...a.words, 'abandon'].join(' '))
+  ok(/That is 13 words/.test(await message(A)) && (await boxes(A, 'open-words')).trim() === '', 'thirteen words pasted are refused, and no box is filled')
+  await paste(A, 'ow4', a.words.map((w, i) => `${i + 1}. ${w}`).join('\n'))
+  ok(await boxes(A, 'open-words') === a.words.join(' '), 'twelve numbered words pasted into any box fill all twelve, in order')
+  await click(A, 'open-go'); await waitShown(A, 'wallet')
+  ok(await balance(A) === kept, 'opened from the pasted words, A has the same balance')
 
   console.log('7 · check a copy')
   await click(A, 'w-close'); await click(A, 'go-check')
@@ -250,6 +260,9 @@ try {
   await click(A, 'to-root')
   ok(await shown(A, 'home') && !(await shown(A, 'to-menu')), 'with no wallet open, the header goes home, where Main menu is not needed')
   await click(A, 'go-make'); await click(A, 'make-words')
+  const shownWords = await A.ev("[...document.querySelectorAll('#made-words .word b')].map(b => b.textContent).join(' ')")
+  await click(A, 'made-written'); await paste(A, 'cw1', shownWords)
+  ok(await shown(A, 'make-3') && (await boxes(A, 'check-words')).trim() === '', 'a paste does not spread across the type-back boxes when making a wallet')
   await click(A, 'to-menu')
   ok(await shown(A, 'home') && await text(A, 'made-words') === '', 'leaving a wallet half made goes home, and its words are wiped from the page')
   await click(B, 'w-ask')

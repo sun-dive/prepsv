@@ -73,7 +73,9 @@ later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apar
 ## The screens
 
 - Making a wallet shows 12 words from 16 random bytes and makes no wallet until all 12 are typed back. The words
-  leave the page when the address is shown.
+  leave the page when the address is shown. Those boxes never spread a paste across them: each word is typed.
+- Opening a wallet: pasting several words into a box fills the boxes from there; all 12 fill from box 1, wherever
+  they are pasted. List numbers (`1.`, `2)`) and commas are dropped; more than 12 words are refused.
 - Scanning: the camera's frames are read with `BarcodeDetector` where the browser has it, otherwise jsQR. A request
   scan ignores codes that are not a request or an address and keeps looking.
 - A payment is shown as BRC-141 parts of `FRAME_BYTES` = 200 bytes, one every `FRAME_MS` = 250 ms, looping over
