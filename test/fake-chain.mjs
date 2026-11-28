@@ -2,7 +2,8 @@
 /**
  * A made-up chain for the tests, answered the way WhatsOnChain answers: blocks of given transactions, each with a
  * Merkle path and a header with proof of work at the easiest target; a pool of transactions not yet in a block; and
- * the GET paths PrepSV reads (an address's history, a transaction's BEEF or hex, a block's header by height).
+ * the GET paths PrepSV reads (an address's history, a transaction's BEEF or hex, a block's header by height, the
+ * chain's height, which `opts.tip` can raise to stand for later blocks).
  */
 import { createHash } from 'node:crypto'
 
@@ -12,7 +13,7 @@ const same = (a, b) => Buffer.from(a).equals(Buffer.from(b))
 
 export function fakeChain(P) {
   const chain = new Map(), blocks = new Map(), pool = new Map()
-  const opts = { pageSize: 1000, poolBeef: true, onBeef: () => {} }
+  const opts = { pageSize: 1000, poolBeef: true, onBeef: () => {}, tip: 0 }
 
   function mine(raws, height) {
     const ids = raws.map(dsha)
@@ -86,6 +87,7 @@ export function fakeChain(P) {
       const raw = rawOf(m[1])
       return raw ? { code: 200, body: P.toHex(raw) } : { code: 404, body: '"not found"' }
     }
+    if (/\/chain\/info$/.test(path)) return json({ blocks: Math.max(opts.tip, ...blocks.keys()) })
     if ((m = /\/block\/height\/(\d+)$/.exec(path))) {
       const h = blocks.get(Number(m[1]))
       return h ? json(fields(h, Number(m[1]))) : { code: 404, body: '{}' }

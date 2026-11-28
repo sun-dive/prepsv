@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8DzXt7DNknkBnU+GCDNzosRP6B7JiNHahjps/0Y2TzI=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-nAhixKvUHMGk8uHGDmFiNNnOSf2ptJvJmvv3DoVT8p8='; style-src 'sha256-WjxaIaYbaJgsgzNEwHW2haVcNPBHF/uxVsaPgZP8hAg='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1ukuT7G3R3wCN7SFxvdrc27ISPnXEIl1slHhebog57A=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-sL/GDaS/TKQuNKsT6FDn3t+3oIzWoFIxBu0LxUSn+gE='; style-src 'sha256-YLfjmxNodOPUcmzK4JndCYYiY1TTpqEhqbOKz6Ed8tg='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -21,6 +21,14 @@ header button.small { margin: 0 }
 .reveal { display: flex; gap: 8px; align-items: center }
 .reveal input { flex: 1; min-width: 0 }
 .reveal button { margin: 0; flex: none }
+.part { border: 2px solid var(--line); border-radius: 14px; padding: 14px; margin: 16px 0 }
+.part > button { margin-top: 0 }
+.part p:last-child { margin: 0 }
+button.big { font-size: 21px; padding: 20px 16px; letter-spacing: 0.04em }
+.step { display: grid; grid-template-columns: 2em 1fr; gap: 0 8px; margin: 14px 0 }
+.step .n { font-size: 22px; font-weight: 700; color: var(--accent) }
+.step b { display: block }
+.tag { font-size: 13px; font-weight: 600; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; margin-left: 6px; color: var(--muted) }
 h1 { font-size: 26px; margin: 0; letter-spacing: 0.02em; cursor: pointer }
 h2 { font-size: 21px; margin: 4px 0 12px }
 p { margin: 0 0 12px }
@@ -52,15 +60,34 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 </head>
 <body>
 <header><h1 id="to-root" role="button" tabindex="0" aria-label="Main menu">PrepSV</h1><button id="to-menu" class="second small" hidden>Return to main menu</button><span class="muted small" id="version"></span></header>
+<div id="watching" class="msg small" hidden></div>
 <div id="msg" class="msg" hidden></div>
 <main>
 
 <section id="home">
   <p>Cash for when the network is down. Make a wallet, keep its coins on a drive, and pay face to face by QR code.</p>
-  <button id="go-open">Open my wallet</button>
-  <button id="go-make" class="second">Make a new wallet</button>
-  <button id="go-coinfile" class="second">Make coins spendable offline (online)</button>
+  <div class="part">
+    <button id="go-open" class="big">OPEN EMERGENCY WALLET</button>
+    <p class="muted small">Open it with its 12 words and passphrase, or with its key.</p>
+  </div>
+  <div class="part">
+    <button id="go-setup" class="second">Set up PrepSV cold storage wallet</button>
+    <p class="muted small">Ahead of time: make the wallet, fund it, and save its coins to a drive.</p>
+  </div>
   <button id="go-check" class="second">Check a copy of PrepSV</button>
+</section>
+
+<section id="setup" hidden>
+  <h2>Set up PrepSV cold storage wallet</h2>
+  <p>Do this ahead of time, in order.</p>
+  <div class="step"><span class="n">1</span><div><b>Make the wallet <span class="tag">offline</span></b>
+    <span class="muted small">Write down the 12 words and type them back. Only then is its address shown.</span>
+    <button id="go-make" class="second">Make a new wallet</button></div></div>
+  <div class="step"><span class="n">2</span><div><b>Fund it</b>
+    <span class="muted small">Pay the wallet's address from any wallet.</span></div></div>
+  <div class="step"><span class="n">3</span><div><b>Make coins spendable offline <span class="tag">online</span></b>
+    <span class="muted small">As soon as the payment is in a block, its coins and proofs are saved to a file for the drive.</span>
+    <button id="go-coinfile" class="second">Make coins spendable offline</button></div></div>
 </section>
 
 <section id="make" hidden>
@@ -186,11 +213,16 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 
 <section id="coinfile" hidden>
   <h2>Make coins spendable offline</h2>
-  <p>On an online device. Pay the cold wallet's address from any wallet, wait until the payment is in a block, then give its address and the payment's transaction ID.</p>
+  <p>Give the cold wallet's address. PrepSV finds the payments to it and, as soon as one is in a block, saves the coins with their proofs to a file for the drive. It keeps checking while it is open, on any screen, up to 6 confirmations.</p>
   <p><input id="cf-address" placeholder="The cold wallet's address" autocomplete="off" spellcheck="false"></p>
   <button id="cf-scan" class="second">Scan the address</button>
-  <p><input id="cf-txid" placeholder="The payment's transaction ID" autocomplete="off" spellcheck="false"></p>
-  <button id="cf-go">Save the coins to a file</button>
+  <button id="cf-go">Check the funding</button>
+  <div id="cf-result" class="card" hidden>
+    <div class="muted small">Payments to this address</div>
+    <ul id="cf-list" class="log"></ul>
+    <p id="cf-note" class="small"></p>
+    <button id="cf-save" class="second" hidden>Save the coins file again</button>
+  </div>
 </section>
 
 <section id="check" hidden>
@@ -4907,16 +4939,40 @@ async function fetchProof(txid, get = queued) {
   return { raw: t.raw, bump, header }
 }
 
-async function makeCoinFile(address, txid, get = queued) {
+const FINAL = 6
+
+async function checkFunding(address, known = new Map(), get = queued) {
+  get = reach(get)
   const script = scriptForAddress(address)
-  txid = txid.trim().toLowerCase()
-  if (!/^[0-9a-f]{64}$/.test(txid)) throw new Error('a transaction ID is 64 characters, 0-9 and a-f')
-  const p = await fetchProof(txid, get)
-  if (!p.bump) throw new Error('that payment is not in a block yet: try again once it is')
-  const value = Tx.parse(p.raw).outputs.filter(o => equals(o.script, script)).reduce((t, o) => t + o.value, 0)
-  if (!value) throw new Error('that payment does not pay this address')
-  const beef = writeBeef({ bumps: [p.bump], txs: [{ raw: p.raw, bump: 0 }] })
-  return { value, size: p.raw.length, text: coinFileText(address, beef, [p.header]) }
+  const found = await addressHistory(address, get)
+  const tip = found.some(f => f.height) ? (await getJson(`${WOC}/chain/info`, get)).blocks : 0
+  const payments = []
+  for (const { txid, height } of found) {
+    const confirmations = height ? tip - height + 1 : 0
+    let k = known.get(txid)
+    if (k?.bump && (k.bump.blockHeight !== height ||
+      (confirmations < FINAL && !equals(headerFromFields(await getJson(`${WOC}/block/height/${height}`, get)), k.header)))) k = null
+    if (!k || (height && !k.bump)) {
+      if (height) k = await fetchProof(txid, get)
+      else {
+        const raw = fromHex((await getText(`${WOC}/tx/${txid}/hex`, get)).trim().replace(/^"|"$/g, ''))
+        if (idOf(raw) !== txid) throw new Error(`WhatsOnChain returned another transaction for ${short(txid)}`)
+        k = { raw, bump: null, header: null }
+      }
+      known.set(txid, k)
+    }
+    const paid = Tx.parse(k.raw).outputs.filter(o => equals(o.script, script)).reduce((t, o) => t + o.value, 0)
+    payments.push({ txid, height: k.bump ? k.bump.blockHeight : 0, confirmations: k.bump ? confirmations : 0, paid, size: k.raw.length })
+  }
+  const kept = payments.filter(x => x.height).sort((x, y) => x.height - y.height).map(x => known.get(x.txid))
+  if (!kept.length) return { payments, file: null }
+  const spent = new Set(kept.flatMap(k => Tx.parse(k.raw).inputs.map(i => `${wireToTxid(i.txid)}:${i.vout}`)))
+  let value = 0
+  for (const k of kept) Tx.parse(k.raw).outputs.forEach((o, n) => { if (equals(o.script, script) && !spent.has(`${idOf(k.raw)}:${n}`)) value += o.value })
+  const headers = [...new Map(kept.map(k => [toHex(k.header), k.header])).values()]
+  const beef = writeBeef({ bumps: kept.map(k => k.bump), txs: kept.map((k, i) => ({ raw: k.raw, bump: i })) })
+  const key = kept.map(k => `${idOf(k.raw)}:${toHex(k.header)}`).sort().join(' ')
+  return { payments, file: { text: coinFileText(address, beef, headers), value, key } }
 }
 
 const coinFileText = (address, beef, headers) =>
@@ -5126,7 +5182,7 @@ const requestText = (address, amount) => bsvPaymentUri(address, amount)
 return {
   words, newWords, normalise, fromWords, fromWif, keyFileText, keysFor, seal, unseal, Wallet, Store,
   readBeef, writeBeef, readBump, writeBump, bumpRoot, pathOnly, readHeader, hasWork, headerFromFields,
-  writePayment, readPayment, checkPayment, makeCoinFile, coinFileText, readCoinFile, fetchProof, relayBroadcast,
+  writePayment, readPayment, checkPayment, checkFunding, FINAL, coinFileText, readCoinFile, fetchProof, relayBroadcast,
   addressHistory, fetchSpv, explorers,
   readRequest, requestText, satsOf, AgEncoder, AgDecoder, crc32, blocksForPart, seedFor, b64u, unb64u,
   qrSvg, fileHash, Reader, toHex, fromHex, idOf, scriptForAddress, Tx,
@@ -5142,6 +5198,7 @@ const VERSION = '1.0'
 const FRAME_BYTES = 200
 const FRAME_MS = 250
 const BIG_COIN = 2000
+const WATCH_MS = 60000
 const $ = id => document.getElementById(id)
 const fmt = n => n.toLocaleString('en-US')
 const bsv = n => (n / 1e8).toFixed(8).replace(/0+$/, '').replace(/\.$/, '')
@@ -5165,6 +5222,7 @@ function show(id) {
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id
   $('to-menu').hidden = ['home', 'wallet', 'made', 'pay', 'frames', 'scan'].includes(id)
   hidePasses()
+  drawWatch()
   say('')
   window.scrollTo(0, 0)
 }
@@ -5591,21 +5649,67 @@ $('w-restore').onclick = async () => {
   } catch (e) { fail(e) }
 }
 
-$('go-coinfile').onclick = () => { show('coinfile'); $('cf-address').value = ''; $('cf-txid').value = '' }
+$('go-setup').onclick = () => show('setup')
+$('go-coinfile').onclick = () => { if (!watch) $('cf-address').value = ''; show('coinfile') }
 $('cf-scan').onclick = () => scan('request', text => {
   show('coinfile')
   $('cf-address').value = P.readRequest(text).address
 }, 'This device has no camera: type or paste the address instead.')
-$('cf-go').onclick = async () => {
+let watch = null
+$('cf-go').onclick = () => {
   try {
     const address = $('cf-address').value.trim()
     P.scriptForAddress(address)
-    say('Asking WhatsOnChain for that payment…')
-    const r = await P.makeCoinFile(address, $('cf-txid').value)
-    download(`prepsv-coins-${address.slice(0, 8)}-${$('cf-txid').value.trim().slice(0, 8)}.json`, r.text, 'application/json')
-    say(`Saved. ${amountText(r.value)} can now be spent offline. Copy the file to the cold wallet's drive.` +
-      (r.size > BIG_COIN ? ` Its funding transaction is ${fmt(r.size)} bytes, so every payment from it carries that much and takes longer to show.` : ''), 'ok')
+    if (watch) clearInterval(watch.timer)
+    watch = { address, known: new Map(), key: null, file: null, payments: null, name: `prepsv-coins-${address.slice(0, 8)}.json` }
+    watch.timer = setInterval(checkWatch, WATCH_MS)
+    checkWatch()
   } catch (e) { fail(e) }
+}
+$('cf-save').onclick = () => { if (watch?.file) download(watch.name, watch.file.text, 'application/json') }
+
+async function checkWatch() {
+  const w = watch
+  if (!w || w.busy) return
+  w.busy = true
+  drawWatch()
+  try {
+    const r = await P.checkFunding(w.address, w.known)
+    w.payments = r.payments
+    w.error = null
+    if (r.file && r.file.key !== w.key) { w.key = r.file.key; w.file = r.file; download(w.name, r.file.text, 'application/json') }
+    if (r.payments.length && r.payments.every(x => x.confirmations >= P.FINAL)) { clearInterval(w.timer); w.done = true }
+  } catch (e) { w.error = `${e.offline ? 'No network connection' : e.message}. Trying again in a minute.` }
+  finally { w.busy = false; drawWatch() }
+}
+
+function drawWatch() {
+  const w = watch
+  $('watching').hidden = !w || !$('coinfile').hidden
+  if (!w) return
+  const all = w.payments ?? [], mined = all.filter(x => x.height)
+  const least = mined.length ? Math.min(...mined.map(x => x.confirmations)) : 0
+  $('watching').textContent = `Cold wallet ${w.address.slice(0, 8)}…: ` + (
+    !w.payments ? (w.error ? w.error : 'checking…') :
+    !all.length ? 'no payment yet' :
+    !mined.length ? 'the payment is not in a block yet' :
+    w.done ? `✓ saved, ${P.FINAL} confirmations` : `saved, ${least} of ${P.FINAL} confirmations`)
+  $('cf-result').hidden = !w.payments && !w.error
+  $('cf-list').replaceChildren(...all.map(x => {
+    const li = document.createElement('li')
+    li.textContent = `${amountText(x.paid)} · ` + (!x.height ? 'not in a block yet' :
+      x.confirmations >= P.FINAL ? `✓ ${fmt(x.confirmations)} confirmations` : `${x.confirmations} of ${P.FINAL} confirmations`)
+    return li
+  }))
+  $('cf-note').className = w.error ? 'small bad' : 'small'
+  $('cf-note').textContent = w.error ? w.error :
+    !w.payments ? 'Checking…' :
+    !all.length ? 'No payment to this address yet. PrepSV keeps checking while it is open.' :
+    !mined.length ? 'It is saved to the drive as soon as it is in a block. PrepSV keeps checking while it is open, on any screen.' :
+    (w.done ? `Done. Keep ${w.name} on the cold wallet's drive: ${amountText(w.file.value)} can be spent offline.` :
+      `Saved: ${w.name}, ${amountText(w.file.value)}. Wait for at least ${P.FINAL} confirmations before relying on it. PrepSV keeps checking while it is open, on any screen.`) +
+    (mined.some(x => x.size > BIG_COIN) ? ` A funding transaction is over ${fmt(BIG_COIN)} bytes, so every payment from it carries that much and takes longer to show.` : '')
+  $('cf-save').hidden = !w.file
 }
 
 $('go-check').onclick = () => { show('check'); $('check-hash').textContent = ''; $('check-want').value = ''; $('check-result').textContent = '' }

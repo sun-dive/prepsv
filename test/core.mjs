@@ -9,6 +9,7 @@
  *   5 · requests and amounts
  *   6 · a wallet checks the network: its address's history, payments not yet in a block, proofs, no connection
  *   7 · every explorer request goes through Phar Lap 2's queue
+ *   8 · a cold wallet's coins file: saved once in a block, a replaced block noticed, spent coins left out
  *
  *   node test/core.mjs
  */
@@ -327,5 +328,50 @@ console.log('── 7 · every explorer request waits its turn ──')
   ok(sent.length === 5 && sent.every(r => r.host === 'api.whatsonchain.com') && lists.every(l => l.length === 0),
     `two lookups at once go through Phar Lap 2's queue, and a "too many requests" answer is asked again (${sent.length} requests)`)
   ok(Math.min(...gaps) >= 290 && Math.min(...gaps) < 340, `each request waits ${Math.round(Math.min(...gaps))} ms after the one before: the queue's gap is Phar Lap 2's 300 ms`)
+}
+console.log('── 8 · a cold wallet\'s coins file ──')
+{
+  const F = fakeChain(P)
+  let down = false, calls = []
+  const get = async url => {
+    if (down) throw new TypeError('Failed to fetch')
+    const u = new URL(url)
+    calls.push(u.pathname)
+    const a = F.woc(u.pathname, u.searchParams)
+    return { ok: a.code === 200, status: a.code, json: async () => JSON.parse(a.body), text: async () => a.body }
+  }
+  const cold = P.fromWords(W.a, 'cold').signer, them = P.fromWords(W.c).signer
+  const pay = (name, value, to = cold.address()) => new P.Tx(1, [{ txid: dsha(enc(name)), vout: 0, script: new Uint8Array(0), sequence: 0xffffffff }],
+    [{ value, script: P.scriptForAddress(to) }], 0).serialize()
+  const known = new Map()
+  const fund = pay('fund', 20000)
+  F.pool.set(P.idOf(fund), fund)
+  let r = await P.checkFunding(cold.address(), known, get)
+  ok(r.payments.length === 1 && r.payments[0].height === 0 && r.payments[0].paid === 20000 && r.file === null, 'a payment not yet in a block is listed, and no file is made')
+  F.mine([fund], 3000)
+  r = await P.checkFunding(cold.address(), known, get)
+  const first = r.file
+  ok(r.payments[0].confirmations === 1 && first?.value === 20000, 'in a block, the file is made: 1 confirmation, 20,000 sats')
+  F.mine([fund, pay('other', 5, them.address())], 3000)
+  r = await P.checkFunding(cold.address(), known, get)
+  ok(r.file.key !== first.key && r.file.value === 20000 && JSON.parse(r.file.text).headers[0] !== JSON.parse(first.text).headers[0],
+    'a block replaced before 6 confirmations is noticed, and the file changes with it')
+  F.opts.tip = 3005
+  calls = []
+  r = await P.checkFunding(cold.address(), known, get)
+  ok(r.payments[0].confirmations === 6 && !calls.some(c => c.includes('/block/height/')), 'at 6 confirmations its block is no longer checked')
+  const kept = r.file
+  F.opts.tip = 3006
+  const w = new P.Wallet(cold)
+  w.addCoins(P.readCoinFile(enc(kept.text)))
+  const spend = w.pay(them.address(), 15000)
+  F.mine([w.store.txs.get(spend.id).raw], 3006)
+  r = await P.checkFunding(cold.address(), known, get)
+  ok(r.file.value === 20000 - 15000 - spend.fee && r.payments.length === 2, `a coin already spent from the address is left out of the file (${r.file.value} sats left)`)
+  const v = new P.Wallet(cold)
+  v.addCoins(P.readCoinFile(enc(r.file.text)))
+  ok(v.balance() === r.file.value, 'the file loads into the wallet with the same balance')
+  down = true
+  try { await P.checkFunding(cold.address(), known, get); ok(false, 'with no connection the check did not fail') } catch (e) { ok(e.offline === true, 'with no connection the check says so') }
 }
 done()

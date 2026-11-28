@@ -5,7 +5,8 @@
  * drawn as QR codes, read back by jsQR, reassembled from BRC-141 parts, and checked. WhatsOnChain and BananaBlocks are
  * played by this test, on a made-up chain.
  *
- *   make a wallet (a wrong word typed back is refused) · make coins spendable offline · open the wallet · load them ·
+ *   the main menu's two parts · make a wallet (a wrong word typed back is refused) · make coins spendable offline: the
+ *   payment found from the address, saved once in a block, counted to 6 · open the wallet offline · load them ·
  *   ask, pay, receive · pay on offline · settle, parents first, and fetch the proofs · back up · close and reopen, typed,
  *   pasted and from its key (WIF) ·
  *   check a copy of the file · the way back to the main menu · a Firefox phone is paid by the Chromium one and pays it back ·
@@ -104,7 +105,7 @@ const paste = (c, id, s) => c.ev(`(e => { const d = new DataTransfer(); d.setDat
 const boxes = (c, box) => c.ev(`[...document.querySelectorAll('#${box} input')].map(i => i.value).join(' ')`)
 
 async function makeWallet(c) {
-  await click(c, 'go-make'); await click(c, 'make-words')
+  await click(c, 'go-setup'); await click(c, 'go-make'); await click(c, 'make-words')
   const words = await c.ev("[...document.querySelectorAll('#made-words .word b')].map(b => b.textContent)")
   await click(c, 'made-written')
   for (let i = 0; i < 12; i++) await put(c, `cw${i + 1}`, i === 4 ? (words[4] === 'zoo' ? 'abandon' : 'zoo') : words[i])
@@ -177,20 +178,41 @@ try {
   const a = await makeWallet(A), b = await makeWallet(B)
   ok(a.address !== b.address, 'two wallets, two addresses')
 
-  console.log('2 · fund A and make its coin file')
+  console.log('2 · fund A, and save its coins to a file as cold storage')
+  ok(await A.ev("[...document.querySelectorAll('#home > .part > button')].map(b => b.textContent).join(' | ')") === 'OPEN EMERGENCY WALLET | Set up PrepSV cold storage wallet',
+    'the main menu has two separate parts: the emergency wallet and the cold storage setup')
+  await click(A, 'go-setup')
+  ok(await A.ev("[...document.querySelectorAll('#setup .step b')].map(b => b.firstChild.textContent.trim()).join(' | ')") === 'Make the wallet | Fund it | Make coins spendable offline',
+    'the setup lists its three steps in order')
   const funding = new P.Tx(1, [{ txid: dsha(Buffer.from('outside')), vout: 0, script: new Uint8Array(0), sequence: 0xffffffff }],
     [{ value: 100000, script: P.scriptForAddress(a.address) }], 0).serialize()
+  pool.set(P.idOf(funding), funding)
+  await click(A, 'go-coinfile'); await put(A, 'cf-address', a.address); await click(A, 'cf-go')
+  await A.until("/not in a block yet/.test(document.getElementById('cf-list').textContent)", 15000, 'the payment, not yet in a block')
+  ok(/as soon as it is in a block/.test(await text(A, 'cf-note')) && !(await readdir(A.downloads)).some(n => n.startsWith('prepsv-coins-')),
+    'a payment not yet in a block is shown, with nothing saved yet')
   mine([funding], nextHeight)
-  await click(A, 'go-coinfile'); await put(A, 'cf-address', a.address); await put(A, 'cf-txid', P.idOf(funding)); await click(A, 'cf-go')
-  await A.until("/can now be spent offline/.test(document.getElementById('msg').textContent)", 15000, 'the coin file')
+  await A.ev('checkWatch(), true')
+  await A.until("/^Saved:/.test(document.getElementById('cf-note').textContent)", 15000, 'the coins file')
   const coinFile = await newest(A, 'prepsv-coins-')
-  ok(JSON.parse(await readFile(coinFile, 'utf8')).headers.length === 1, 'the coin file carries the funding payment, its proof and its block header')
+  ok(JSON.parse(await readFile(coinFile, 'utf8')).headers.length === 1 && /1 of 6 confirmations/.test(await text(A, 'cf-list')),
+    'as soon as it is in a block, the coins file is saved by itself, with its proof and block header')
+  await click(A, 'to-root')
+  ok(await drawn(A, 'watching') && /saved, 1 of 6 confirmations/.test(await text(A, 'watching')), 'on another screen, a line at the top says how the check is going')
+  opts.tip = nextHeight + 5
+  await A.ev('checkWatch(), true')
+  await A.until("/✓ saved, 6 confirmations/.test(document.getElementById('watching').textContent)", 15000, 'six confirmations')
+  ok((await readdir(A.downloads)).filter(n => n.startsWith('prepsv-coins-')).length === 1 && await A.ev('watch.done'),
+    'at 6 confirmations it stops checking, and the file was saved only once')
 
-  console.log('3 · open the wallets; add the coin file')
+  console.log('3 · open the wallets with no connection; add the coins file')
+  A.offline = true
   await openWallet(A, a.words); await openWallet(B, b.words)
+  await net(A, /^Offline/)
   A.pick(coinFile); await click(A, 'w-add-coins')
   await A.until("/Added/.test(document.getElementById('msg').textContent)", 10000, 'the coins')
-  ok(await balance(A) === 100000 && await balance(B) === 0, 'A holds 100,000 sats from the drive; B holds none')
+  ok(await balance(A) === 100000 && await balance(B) === 0, 'A holds 100,000 sats from the drive, with no connection; B holds none')
+  A.offline = false
 
   console.log('4 · A pays B 30,000, then B pays A 5,000 from that unsettled coin')
   await pay(A, B, 30000)
@@ -296,9 +318,9 @@ try {
   const C = await phone('C', { camera: false })
   phones.push(C)
   const said = (c, re) => c.until(`${re}.test(document.getElementById('msg').textContent)`, 10000, `${re} on ${c.name}`)
-  await click(C, 'go-coinfile'); await put(C, 'cf-address', 'typed'); await put(C, 'cf-txid', 'typed id'); await click(C, 'cf-scan')
+  await click(C, 'go-setup'); await click(C, 'go-coinfile'); await put(C, 'cf-address', 'typed'); await click(C, 'cf-scan')
   await said(C, /no camera/)
-  ok(await shown(C, 'coinfile') && await C.ev("document.getElementById('cf-address').value + '/' + document.getElementById('cf-txid').value") === 'typed/typed id' &&
+  ok(await shown(C, 'coinfile') && await C.ev("document.getElementById('cf-address').value") === 'typed' &&
     /type or paste the address instead/.test(await message(C)), 'no camera: Scan the address says so, and the screen and what was typed stay')
   const nc = await makeWallet(C)
   await openWallet(C, nc.words)
@@ -314,7 +336,7 @@ try {
   await click(A, 'to-root'); await click(A, 'w-pay')
   await waitShown(A, 'scan'); await click(A, 'scan-stop')
   ok(await shown(A, 'wallet'), 'Stop on a Pay scan goes back to the wallet')
-  await click(A, 'w-close'); await click(A, 'go-coinfile'); await put(A, 'cf-address', 'kept'); await click(A, 'cf-scan')
+  await click(A, 'w-close'); await click(A, 'go-setup'); await click(A, 'go-coinfile'); await put(A, 'cf-address', 'kept'); await click(A, 'cf-scan')
   await waitShown(A, 'scan'); await click(A, 'scan-stop')
   ok(await shown(A, 'coinfile') && await A.ev("document.getElementById('cf-address').value") === 'kept', 'Stop on Scan the address goes back to that screen, with what was typed')
 
