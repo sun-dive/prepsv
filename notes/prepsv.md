@@ -40,7 +40,7 @@ Each block is the module's text with three changes and no others:
 | `Store` | The transactions a wallet holds, each with its proof once mined, and block headers by Merkle root. `history` lists a transaction's unmined ancestry, parents first; `atomic` writes it as a payment |
 | `Wallet` | One seed's wallet: its coins are the outputs to its address that no held transaction spends. `pay` selects coins at 100 sat/KB (`coins.select`), signs (`Signer.signP2PKH`) and returns the payment. `receive` checks and keeps one. `refresh` takes what the network holds for its address, below |
 | `keysFor`, `seal`, `unseal` | Storage, below |
-| `checkFunding`, `fetchProof`, `relayBroadcast` | `checkFunding` reads an address's payments and the chain's height, fetches each payment's proof once it is in a block, and re-checks that block's header until it has `FINAL` = 6 confirmations, so a replaced block is noticed. Its coins file holds every payment in a block, with proofs and headers; a coin one of them spends is not counted. `relayBroadcast` is Phar Lap 2's: WhatsOnChain and BananaBlocks, the first to accept wins |
+| `checkFunding`, `fetchProof`, `relayBroadcast` | `checkFunding` reads an address's payments and the chain's height, fetches each payment's proof once it is in a block, and re-checks that block's header until it has `FINAL` = 6 confirmations, so a replaced block is noticed. Its coins file holds every payment in a block, with proofs and headers, and any payment from the address not yet in a block that spends only those; a coin any of them spends is not counted. `relayBroadcast` is Phar Lap 2's: WhatsOnChain and BananaBlocks, the first to accept wins |
 | `explorers` | Phar Lap 2's `ChainHttp` (`impl/js/chain.mjs`): every request to WhatsOnChain or BananaBlocks waits its turn in one queue per explorer, 300 ms after the one before (the explorers' limit is 250), and a 429 is asked again up to three times. Every network call in PrepSV goes through it |
 | `addressHistory`, `fetchSpv` | An address's transactions, in a block or not, read as Phar Lap 2's `getFullAddressHistory` reads them: every page of the confirmed history, then the unconfirmed. `fetchSpv` takes a transaction's BEEF, or its hex where WhatsOnChain gives no BEEF, and keeps fetching until every transaction not in a block has its parents, stopping at 50; each proof must match its block's header |
 | `AgEncoder`, `AgDecoder`, `crc32`, `blocksForPart` | BRC-141, from its specification. The decoder follows §7 and §8: it locks onto one session, switches only after three parts of another in a row, pins the block size, peels coded parts, bounds what it buffers, and emits nothing until the CRC-32 of the whole matches |
@@ -76,7 +76,8 @@ later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apar
 
 ## The network check
 
-- An open wallet checks the network as it opens and whenever the browser says it is back online; Settle checks too.
+- An open wallet checks the network as it opens, every `CHECK_MS` = 3 minutes while it is open, and whenever the browser
+  says it is back online; Settle checks too. So a coin spent elsewhere drops out before it can be paid offline.
   It reads the address's history and takes each transaction it does not hold, with its parents back to ones in a
   block, as an SPV wallet does: it counts at once, before it is in a block. The network has accepted it, so the
   payee's signature checks are not run on it; a payee runs them when it is paid on offline.
@@ -91,10 +92,11 @@ later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apar
 
 - The main menu has two parts: **OPEN EMERGENCY WALLET**, and **Set up PrepSV cold storage wallet**, whose screen lists
   its three steps in order: make the wallet, fund it, make coins spendable offline.
-- Make coins spendable offline takes only the address. It checks at once and then every `WATCH_MS` = 60 s while the
-  page is open, on any screen, with a line at the top of every other screen. The coins file is saved by itself as soon
-  as a payment is in a block, and again only if what it holds changes (another payment, or a replaced block); it stops
-  at 6 confirmations. **Save the coins file again** is there for a browser that refused the first save.
+- Make coins spendable offline takes only the address. It checks at once, then every `WATCH_MS` = 60 s up to 6
+  confirmations and every `CHECK_MS` = 3 minutes after, while the page is open, on any screen, with a line at the top
+  of every other screen. The coins file is saved by itself as soon as a payment is in a block, and again only if what it
+  holds changes: another payment, a replaced block, or a coin spent. A spent coin is said in red, with the new file to
+  put on the drive. **Save the coins file again** is there for a browser that refused the first save.
 - **Return to main menu** sits in the header beside PrepSV, on every screen but home, wallet, made, pay, frames and
   scan. With a wallet open it goes to the wallet. `[hidden]` is `display: none !important`: without it, the page's
   own `button { display: block }` draws a hidden button anyway.

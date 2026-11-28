@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1ukuT7G3R3wCN7SFxvdrc27ISPnXEIl1slHhebog57A=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-sL/GDaS/TKQuNKsT6FDn3t+3oIzWoFIxBu0LxUSn+gE='; style-src 'sha256-YLfjmxNodOPUcmzK4JndCYYiY1TTpqEhqbOKz6Ed8tg='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xK6tmV6hTDLFmOI7bjFxxVv4XS95uYAFyvo7QqneN/E=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-yswK6Z9EOjX0OTISCxRJ72nWszCK0WPL20k55m5ToQU='; style-src 'sha256-YLfjmxNodOPUcmzK4JndCYYiY1TTpqEhqbOKz6Ed8tg='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -213,12 +213,12 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 
 <section id="coinfile" hidden>
   <h2>Make coins spendable offline</h2>
-  <p>Give the cold wallet's address. PrepSV finds the payments to it and, as soon as one is in a block, saves the coins with their proofs to a file for the drive. It keeps checking while it is open, on any screen, up to 6 confirmations.</p>
+  <p>Give the cold wallet's address. PrepSV finds the payments to it and, as soon as one is in a block, saves the coins with their proofs to a file for the drive. It keeps checking while it is open, on any screen: every minute up to 6 confirmations, then every 3 minutes in case the coins are spent.</p>
   <p><input id="cf-address" placeholder="The cold wallet's address" autocomplete="off" spellcheck="false"></p>
   <button id="cf-scan" class="second">Scan the address</button>
   <button id="cf-go">Check the funding</button>
   <div id="cf-result" class="card" hidden>
-    <div class="muted small">Payments to this address</div>
+    <div class="muted small">Payments to and from this address</div>
     <ul id="cf-list" class="log"></ul>
     <p id="cf-note" class="small"></p>
     <button id="cf-save" class="second" hidden>Save the coins file again</button>
@@ -4964,14 +4964,26 @@ async function checkFunding(address, known = new Map(), get = queued) {
     const paid = Tx.parse(k.raw).outputs.filter(o => equals(o.script, script)).reduce((t, o) => t + o.value, 0)
     payments.push({ txid, height: k.bump ? k.bump.blockHeight : 0, confirmations: k.bump ? confirmations : 0, paid, size: k.raw.length })
   }
-  const kept = payments.filter(x => x.height).sort((x, y) => x.height - y.height).map(x => known.get(x.txid))
-  if (!kept.length) return { payments, file: null }
+  for (const x of payments) {
+    let from = 0
+    for (const i of Tx.parse(known.get(x.txid).raw).inputs) {
+      const p = known.get(wireToTxid(i.txid)), o = p && Tx.parse(p.raw).outputs[i.vout]
+      if (o && equals(o.script, script)) from += o.value
+    }
+    x.net = x.paid - from
+  }
+  const mined = payments.filter(x => x.height).sort((x, y) => x.height - y.height).map(x => known.get(x.txid))
+  if (!mined.length) return { payments, file: null }
+  const inFile = new Set(mined.map(k => idOf(k.raw)))
+  const spends = payments.filter(x => !x.height).map(x => known.get(x.txid))
+    .filter(k => Tx.parse(k.raw).inputs.every(i => inFile.has(wireToTxid(i.txid))))
+  const kept = [...mined, ...spends]
   const spent = new Set(kept.flatMap(k => Tx.parse(k.raw).inputs.map(i => `${wireToTxid(i.txid)}:${i.vout}`)))
   let value = 0
   for (const k of kept) Tx.parse(k.raw).outputs.forEach((o, n) => { if (equals(o.script, script) && !spent.has(`${idOf(k.raw)}:${n}`)) value += o.value })
-  const headers = [...new Map(kept.map(k => [toHex(k.header), k.header])).values()]
-  const beef = writeBeef({ bumps: kept.map(k => k.bump), txs: kept.map((k, i) => ({ raw: k.raw, bump: i })) })
-  const key = kept.map(k => `${idOf(k.raw)}:${toHex(k.header)}`).sort().join(' ')
+  const headers = [...new Map(mined.map(k => [toHex(k.header), k.header])).values()]
+  const beef = writeBeef({ bumps: mined.map(k => k.bump), txs: kept.map((k, i) => ({ raw: k.raw, bump: k.bump ? i : null })) })
+  const key = kept.map(k => `${idOf(k.raw)}:${k.header ? toHex(k.header) : 'not in a block'}`).sort().join(' ')
   return { payments, file: { text: coinFileText(address, beef, headers), value, key } }
 }
 
@@ -5199,6 +5211,7 @@ const FRAME_BYTES = 200
 const FRAME_MS = 250
 const BIG_COIN = 2000
 const WATCH_MS = 60000
+const CHECK_MS = 180000
 const $ = id => document.getElementById(id)
 const fmt = n => n.toLocaleString('en-US')
 const bsv = n => (n / 1e8).toFixed(8).replace(/0+$/, '').replace(/\.$/, '')
@@ -5414,6 +5427,8 @@ async function openWith(signer) {
   await saveWallet()
   showWallet()
   checkNetwork()
+  clearInterval(rechecking)
+  rechecking = setInterval(checkNetwork, CHECK_MS)
 }
 
 $('open-go').onclick = async () => {
@@ -5436,7 +5451,7 @@ $('w-save-key').onclick = () => {
   say(`Key saved: ${name}. It opens this wallet on its own, without the words or a passphrase.`, 'ok')
 }
 
-let checking = null
+let checking = null, rechecking = null
 function checkNetwork() {
   if (!open || checking) return checking
   const o = open
@@ -5475,7 +5490,7 @@ function drawWallet() {
   $('w-disputed').textContent = w.conflicts.length ? `${w.conflicts.length} coin${w.conflicts.length > 1 ? 's were' : ' was'} paid to you twice. See History.` : ''
 }
 
-$('w-close').onclick = () => { open = null; show('home'); say('Wallet closed. Its words are gone from this page.', 'ok') }
+$('w-close').onclick = () => { open = null; clearInterval(rechecking); rechecking = null; show('home'); say('Wallet closed. Its words are gone from this page.', 'ok') }
 $('w-show-address').onclick = () => { show('address'); $('a-address').textContent = open.wallet.address; qrInto($('a-qr'), open.wallet.address) }
 
 $('w-add-coins').onclick = async () => {
@@ -5660,9 +5675,8 @@ $('cf-go').onclick = () => {
   try {
     const address = $('cf-address').value.trim()
     P.scriptForAddress(address)
-    if (watch) clearInterval(watch.timer)
+    if (watch) clearTimeout(watch.timer)
     watch = { address, known: new Map(), key: null, file: null, payments: null, name: `prepsv-coins-${address.slice(0, 8)}.json` }
-    watch.timer = setInterval(checkWatch, WATCH_MS)
     checkWatch()
   } catch (e) { fail(e) }
 }
@@ -5677,10 +5691,19 @@ async function checkWatch() {
     const r = await P.checkFunding(w.address, w.known)
     w.payments = r.payments
     w.error = null
-    if (r.file && r.file.key !== w.key) { w.key = r.file.key; w.file = r.file; download(w.name, r.file.text, 'application/json') }
-    if (r.payments.length && r.payments.every(x => x.confirmations >= P.FINAL)) { clearInterval(w.timer); w.done = true }
-  } catch (e) { w.error = `${e.offline ? 'No network connection' : e.message}. Trying again in a minute.` }
-  finally { w.busy = false; drawWatch() }
+    if (r.file && r.file.key !== w.key) {
+      w.spent = !!w.file && r.file.value < w.file.value
+      w.key = r.file.key
+      w.file = r.file
+      download(w.name, r.file.text, 'application/json')
+    }
+    w.done = r.payments.length > 0 && r.payments.every(x => x.confirmations >= P.FINAL)
+  } catch (e) { w.error = `${e.offline ? 'No network connection' : e.message}. Trying again in ${w.done ? '3 minutes' : 'a minute'}.` }
+  finally {
+    w.busy = false
+    if (watch === w) { clearTimeout(w.timer); w.timer = setTimeout(checkWatch, w.done ? CHECK_MS : WATCH_MS) }
+    drawWatch()
+  }
 }
 
 function drawWatch() {
@@ -5689,7 +5712,9 @@ function drawWatch() {
   if (!w) return
   const all = w.payments ?? [], mined = all.filter(x => x.height)
   const least = mined.length ? Math.min(...mined.map(x => x.confirmations)) : 0
+  $('watching').className = w.spent ? 'msg small bad' : 'msg small'
   $('watching').textContent = `Cold wallet ${w.address.slice(0, 8)}…: ` + (
+    w.spent ? 'coins in the saved file were spent, so a new file is saved' :
     !w.payments ? (w.error ? w.error : 'checking…') :
     !all.length ? 'no payment yet' :
     !mined.length ? 'the payment is not in a block yet' :
@@ -5697,16 +5722,17 @@ function drawWatch() {
   $('cf-result').hidden = !w.payments && !w.error
   $('cf-list').replaceChildren(...all.map(x => {
     const li = document.createElement('li')
-    li.textContent = `${amountText(x.paid)} · ` + (!x.height ? 'not in a block yet' :
+    li.textContent = `${x.net < 0 ? 'Spent' : 'Received'} ${amountText(Math.abs(x.net))} · ` + (!x.height ? 'not in a block yet' :
       x.confirmations >= P.FINAL ? `✓ ${fmt(x.confirmations)} confirmations` : `${x.confirmations} of ${P.FINAL} confirmations`)
     return li
   }))
-  $('cf-note').className = w.error ? 'small bad' : 'small'
+  $('cf-note').className = w.error || w.spent ? 'small bad' : 'small'
   $('cf-note').textContent = w.error ? w.error :
+    w.spent ? `Coins in the saved file have been spent. Replace it on the drive with the new ${w.name}, saved now: ${amountText(w.file.value)} left.` :
     !w.payments ? 'Checking…' :
     !all.length ? 'No payment to this address yet. PrepSV keeps checking while it is open.' :
     !mined.length ? 'It is saved to the drive as soon as it is in a block. PrepSV keeps checking while it is open, on any screen.' :
-    (w.done ? `Done. Keep ${w.name} on the cold wallet's drive: ${amountText(w.file.value)} can be spent offline.` :
+    (w.done ? `Done. Keep ${w.name} on the cold wallet's drive: ${amountText(w.file.value)} can be spent offline. PrepSV keeps checking every 3 minutes while it is open, in case they are spent.` :
       `Saved: ${w.name}, ${amountText(w.file.value)}. Wait for at least ${P.FINAL} confirmations before relying on it. PrepSV keeps checking while it is open, on any screen.`) +
     (mined.some(x => x.size > BIG_COIN) ? ` A funding transaction is over ${fmt(BIG_COIN)} bytes, so every payment from it carries that much and takes longer to show.` : '')
   $('cf-save').hidden = !w.file

@@ -195,15 +195,16 @@ try {
   await A.ev('checkWatch(), true')
   await A.until("/^Saved:/.test(document.getElementById('cf-note').textContent)", 15000, 'the coins file')
   const coinFile = await newest(A, 'prepsv-coins-')
-  ok(JSON.parse(await readFile(coinFile, 'utf8')).headers.length === 1 && /1 of 6 confirmations/.test(await text(A, 'cf-list')),
+  ok(JSON.parse(await readFile(coinFile, 'utf8')).headers.length === 1 && /Received 100,000 sats.*1 of 6 confirmations/.test(await text(A, 'cf-list')),
     'as soon as it is in a block, the coins file is saved by itself, with its proof and block header')
   await click(A, 'to-root')
   ok(await drawn(A, 'watching') && /saved, 1 of 6 confirmations/.test(await text(A, 'watching')), 'on another screen, a line at the top says how the check is going')
   opts.tip = nextHeight + 5
+  await A.ev("(set => { window.delays = []; window.setTimeout = (f, ms) => { delays.push(ms); return set(f, ms) }; return true })(window.setTimeout)")
   await A.ev('checkWatch(), true')
   await A.until("/✓ saved, 6 confirmations/.test(document.getElementById('watching').textContent)", 15000, 'six confirmations')
-  ok((await readdir(A.downloads)).filter(n => n.startsWith('prepsv-coins-')).length === 1 && await A.ev('watch.done'),
-    'at 6 confirmations it stops checking, and the file was saved only once')
+  ok((await readdir(A.downloads)).filter(n => n.startsWith('prepsv-coins-')).length === 1 && await A.ev('delays.at(-1)') === 180000,
+    'at 6 confirmations the file has been saved only once, and the next check is set for 3 minutes, in case the coins are spent')
 
   console.log('3 · open the wallets with no connection; add the coins file')
   A.offline = true
@@ -231,6 +232,12 @@ try {
   ok(order.length === 2 && P.idOf(order[1].inputs[0].txid.slice().reverse().reverse()) !== null && order[1].inputs.some(i => Buffer.from(i.txid).reverse().toString('hex') === P.idOf(P.fromHex(relayed[0]))), 'the parent was sent before the payment that spends it')
   await click(A, 'to-menu')
   ok(/Everything is sent/.test(await text(A, 'w-unsettled')), 'A has nothing left to send')
+  await A.ev('checkWatch(), true')
+  await A.until("/were spent/.test(document.getElementById('watching').textContent)", 15000, 'the spent coins')
+  const files = (await readdir(A.downloads)).filter(n => n.startsWith('prepsv-coins-')).map(n => join(A.downloads, n))
+  const inFiles = await Promise.all(files.map(async f => { const w = new P.Wallet(P.fromWords(a.words.join(' ')).signer); w.addCoins(P.readCoinFile(await readFile(f))); return w.balance() }))
+  ok(await drawn(A, 'watching') && await A.ev("document.getElementById('watching').classList.contains('bad')") && await balance(A) < 100000 && inFiles.includes(await balance(A)),
+    `once A's coins are spent, the setup check saves a new file holding what A's wallet holds (${inFiles.join(' and ')} sats) and says so in red`)
 
   console.log('6 · back up, close and reopen')
   await click(A, 'w-backup')
@@ -351,7 +358,10 @@ try {
   const giftId = P.idOf(gift)
   pool.set(giftId, gift)
   const held = await balance(B)
-  await click(B, 'w-close'); await openWallet(B, b.words)
+  await click(B, 'w-close')
+  ok(await B.ev('rechecking === null'), 'a closed wallet stops checking the network')
+  await openWallet(B, b.words)
+  ok(await B.ev('rechecking !== null'), 'an open wallet rechecks the network every 3 minutes')
   await net(B, /^Checked the network/)
   ok(await balance(B) === held + 7000 && /received 7,000 sats/.test(await text(B, 'w-net')), 'a payment not yet in a block counts as soon as the wallet opens online')
   await click(B, 'w-history')
