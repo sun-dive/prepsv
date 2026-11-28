@@ -109,7 +109,7 @@ async function phone(name, { camera = true } = {}) {
   await c.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] })
   c.on('Fetch.requestPaused', p => network(c, p))
   await c.send('Page.navigate', { url: PAGE })
-  await c.until("document.getElementById('home') && !document.getElementById('home').hidden", 15000, 'the home screen')
+  await c.until("(document.getElementById('version')?.textContent ?? '') !== '' && !document.getElementById('home').hidden", 15000, 'the home screen')
   return c
 }
 
@@ -276,7 +276,7 @@ try {
   phones.push(Fx)
   Fx.downloads = await mkdtemp(join(tmpdir(), 'prepsv-dl-F-'))
   await Fx.go(PAGE)
-  await Fx.until("document.getElementById('home') && !document.getElementById('home').hidden", 15000, 'the home screen in Firefox')
+  await Fx.until("(document.getElementById('version')?.textContent ?? '') !== '' && !document.getElementById('home').hidden", 15000, 'the home screen in Firefox')
   const f = await makeWallet(Fx)
   await openWallet(Fx, f.words)
   await click(A, 'w-close'); await openWallet(A, a.words)
