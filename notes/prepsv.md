@@ -17,7 +17,7 @@ reach only WhatsOnChain and BananaBlocks. `tools/hash.mjs` writes it, and `preps
 
 The start of `core` is Phar Lap 2's code, one block per module, in the order of `PARTS` in `tools/pharlap2.mjs`:
 noble-hashes, then `impl/js` (bytes, secp256k1, rfc6979, ecdsa, bip32, address, the BIP-39 wordlist, bip39, script,
-transaction, coins, signer), then `src/qrcodegen.js` and `src/qr.js`.
+transaction, coins, signer, chain), then `src/qrcodegen.js` and `src/qr.js`.
 
 Each block is the module's text with three changes and no others:
 - Phar Lap 2's copyright line is dropped (this file is Apache 2.0);
@@ -41,6 +41,7 @@ Each block is the module's text with three changes and no others:
 | `Wallet` | One seed's wallet: its coins are the outputs to its address that no held transaction spends. `pay` selects coins at 100 sat/KB (`coins.select`), signs (`Signer.signP2PKH`) and returns the payment. `receive` checks and keeps one. `refresh` takes what the network holds for its address, below |
 | `keysFor`, `seal`, `unseal` | Storage, below |
 | `makeCoinFile`, `fetchProof`, `relayBroadcast` | A coin file is fetched once, from WhatsOnChain's BEEF for the funding transaction and its block's header. `relayBroadcast` is Phar Lap 2's: WhatsOnChain and BananaBlocks, the first to accept wins |
+| `explorers` | Phar Lap 2's `ChainHttp` (`impl/js/chain.mjs`): every request to WhatsOnChain or BananaBlocks waits its turn in one queue per explorer, 300 ms after the one before (the explorers' limit is 250), and a 429 is asked again up to three times. Every network call in PrepSV goes through it |
 | `addressHistory`, `fetchSpv` | An address's transactions, in a block or not, read as Phar Lap 2's `getFullAddressHistory` reads them: every page of the confirmed history, then the unconfirmed. `fetchSpv` takes a transaction's BEEF, or its hex where WhatsOnChain gives no BEEF, and keeps fetching until every transaction not in a block has its parents, stopping at 50; each proof must match its block's header |
 | `AgEncoder`, `AgDecoder`, `crc32`, `blocksForPart` | BRC-141, from its specification. The decoder follows §7 and §8: it locks onto one session, switches only after three parts of another in a row, pins the block size, peels coded parts, bounds what it buffers, and emits nothing until the CRC-32 of the whole matches |
 | `readRequest`, `requestText`, `satsOf` | The request QR: `bitcoin:<address>?amount=<BSV>`, Phar Lap 2's `bsvPaymentUri`. Amounts become sats by their digits, never by floating point |

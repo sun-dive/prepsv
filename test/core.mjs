@@ -8,6 +8,7 @@
  *   4 · every payment check, each made to fail on purpose
  *   5 · requests and amounts
  *   6 · a wallet checks the network: its address's history, payments not yet in a block, proofs, no connection
+ *   7 · every explorer request goes through Phar Lap 2's queue
  *
  *   node test/core.mjs
  */
@@ -307,5 +308,21 @@ console.log('── 6 · a wallet checks the network ──')
   down = true
   const kept = w.balance()
   try { await w.refresh(get); ok(false, 'with no connection the check did not fail') } catch (e) { ok(e.offline === true && w.balance() === kept, 'with no connection the check says so and the wallet keeps what it holds') }
+}
+console.log('── 7 · every explorer request waits its turn ──')
+{
+  const sent = [], was = P.explorers.fetchImpl
+  let busy = 1
+  P.explorers.fetchImpl = async url => {
+    sent.push({ host: new URL(url).host, at: performance.now() })
+    if (url.includes('/confirmed/') && busy-- > 0) return { ok: false, status: 429, headers: new Headers(), json: async () => ({}), text: async () => '' }
+    return { ok: true, status: 200, json: async () => ({ result: [] }), text: async () => '' }
+  }
+  const lists = await Promise.all([P.addressHistory(P.fromWords(W.a).signer.address()), P.addressHistory(P.fromWords(W.b).signer.address())])
+  P.explorers.fetchImpl = was
+  const gaps = sent.slice(1).map((r, i) => r.at - sent[i].at)
+  ok(sent.length === 5 && sent.every(r => r.host === 'api.whatsonchain.com') && lists.every(l => l.length === 0),
+    `two lookups at once go through Phar Lap 2's queue, and a "too many requests" answer is asked again (${sent.length} requests)`)
+  ok(Math.min(...gaps) >= 290 && Math.min(...gaps) < 340, `each request waits ${Math.round(Math.min(...gaps))} ms after the one before: the queue's gap is Phar Lap 2's 300 ms`)
 }
 done()

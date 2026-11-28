@@ -53,7 +53,9 @@ opts.onBeef = id => {
   const waiting = relayed.map(r => P.fromHex(r)).filter(r => !chain.has(P.idOf(r)))
   if (waiting.length && relayed.some(r => P.idOf(P.fromHex(r)) === id)) mine(waiting, ++nextHeight)
 }
+const arrivals = []
 function network(c, p) {
+  if (p.request.method !== 'OPTIONS') arrivals.push({ phone: c.name, host: new URL(p.request.url).host, at: performance.now() })
   if (c.offline) return c.send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' })
   const u = new URL(p.request.url)
   const reply = (code, body) => c.send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: code, body: Buffer.from(body).toString('base64'),
@@ -339,6 +341,9 @@ try {
   ok(await balance(B) === held + 7000, 'with no connection the wallet says so and keeps what it holds')
   B.offline = false
 
+  const lanes = Map.groupBy(arrivals, r => `${r.phone} ${r.host}`)
+  const closest = Math.min(...[...lanes.values()].flatMap(rs => rs.slice(1).map((r, i) => r.at - rs[i].at)))
+  ok(arrivals.length >= 20 && closest >= 290, `each phone's requests to an explorer arrive one at a time, ${Math.round(closest)} ms apart or more (${arrivals.length} requests)`)
   const noNetwork = /net::ERR_INTERNET_DISCONNECTED|CORS request did not succeed\)\. Status code: \(null\)/
   for (const c of phones) {
     const real = c.problems.filter(t => !noNetwork.test(t))

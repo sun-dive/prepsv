@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1YdkgXyZazDPu1pLnppGvVC+TLWnRxD6dbD9vzLs+1w=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-OvaS4YHeWhXfnVvKHqk3kUFluwchN+LmucErjpQvjIQ='; style-src 'sha256-lrXxY4yQF8Fozh/x/iA9rJ38FqAgqq1WULACj/UyHls='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wu6X8rw5LcWM+f3Zcci0fK2iAx7+cZXBZ/pHoriGZoU=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-OvaS4YHeWhXfnVvKHqk3kUFluwchN+LmucErjpQvjIQ='; style-src 'sha256-lrXxY4yQF8Fozh/x/iA9rJ38FqAgqq1WULACj/UyHls='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -3515,6 +3515,74 @@ const txidToWire = hex => reversed(fromHex(hex))
 const wireToTxid = b => toHex(reversed(b))
 return { DEFAULT_PATH, SignerError, Signer, txidToWire, wireToTxid }
 })()
+const $chain = (() => {
+const { reversed, fromHex, toHex } = $bytes
+const { Tx } = $transaction
+
+const MIN_REQUEST_GAP_MS = 300
+const WOC_MAIN = 'https://api.whatsonchain.com/v1/bsv/main'
+const BANANA_MAIN = 'https://bananablocks.com/api/v1'
+
+class ChainError extends Error {}
+
+class RateLimiter {
+  constructor(minGapMs = MIN_REQUEST_GAP_MS, sleep = defaultSleep) {
+    this.minGapMs = minGapMs
+    this.sleep = sleep
+    this.chain = Promise.resolve()
+  }
+
+  run(fn) {
+    return new Promise((resolve, reject) => {
+      this.chain = this.chain.then(async () => {
+        try { resolve(await fn()) } catch (e) { reject(e) }
+        await this.sleep(this.minGapMs)
+      })
+    })
+  }
+}
+
+const defaultSleep = ms => new Promise(r => setTimeout(r, ms))
+
+class ChainHttp {
+  constructor({ fetchImpl, sleep = defaultSleep, minGapMs = MIN_REQUEST_GAP_MS, maxRetries = 3 } = {}) {
+    this.fetchImpl = fetchImpl ?? (typeof fetch === 'function' ? fetch.bind(globalThis) : null)
+    this.sleep = sleep
+    this.minGapMs = minGapMs
+    this.maxRetries = maxRetries
+    this.limiters = new Map()
+  }
+
+  limiter(url) {
+    let host
+    try { host = new URL(url).host } catch { throw new ChainError(`not a URL: ${url}`) }
+    if (!host) throw new ChainError(`no host in URL: ${url}`)
+    if (!this.limiters.has(host)) this.limiters.set(host, new RateLimiter(this.minGapMs, this.sleep))
+    return this.limiters.get(host)
+  }
+
+  async request(url, init) {
+    if (this.fetchImpl === null) throw new ChainError('no fetch available and none was injected')
+    const lim = this.limiter(url)
+    for (let attempt = 0; ; attempt++) {
+      const resp = await lim.run(() => this.fetchImpl(url, init))
+      if (resp.status !== 429 || attempt >= this.maxRetries) return resp
+      const after = resp.headers?.get?.('retry-after')
+      const ms = after !== null && after !== undefined && after !== '' && Number.isFinite(Number(after))
+        ? Number(after) * 1000
+        : 500 * (attempt + 1)
+      await this.sleep(Math.min(ms, 60000))
+    }
+  }
+
+  async json(url, init) {
+    const r = await this.request(url, init)
+    if (!r.ok) throw new ChainError(`${url} returned HTTP ${r.status}`)
+    return r.json()
+  }
+}
+return { MIN_REQUEST_GAP_MS, WOC_MAIN, BANANA_MAIN, ChainError, RateLimiter, ChainHttp }
+})()
 const $qrcodegen = (() => {
 /* 
  * QR Code generator library (TypeScript)
@@ -4253,6 +4321,9 @@ const { qrSvg, bsvPaymentUri } = $qr
 
 const WOC = 'https://api.whatsonchain.com/v1/bsv/main'
 const BANANA = 'https://bananablocks.com/api/v1'
+const { ChainHttp } = $chain
+const explorers = new ChainHttp()
+const queued = (url, init) => explorers.request(url, init)
 const short = id => id.slice(0, 8) + '…'
 const idOf = raw => toHex(reversed(dsha256(raw)))
 
@@ -4705,7 +4776,7 @@ class Wallet {
     }
     return net
   }
-  async refresh(get = fetch) {
+  async refresh(get = queued) {
     get = reach(get)
     const r = { added: [], proven: 0, waiting: [] }
     for (const { txid, height } of await addressHistory(this.address, get)) {
@@ -4729,7 +4800,7 @@ class Wallet {
   }
 }
 
-async function relayBroadcast(rawHex, get = fetch) {
+async function relayBroadcast(rawHex, get = queued) {
   const relays = [
     { name: 'WhatsOnChain', url: `${WOC}/tx/raw`, body: { txhex: rawHex } },
     { name: 'BananaBlocks', url: `${BANANA}/tx/broadcast`, body: { rawtx: rawHex } },
@@ -4759,7 +4830,7 @@ const reach = get => async (...a) => {
   try { return await get(...a) } catch { throw Object.assign(new Error('no network connection'), { offline: true }) }
 }
 
-async function addressHistory(address, get = fetch) {
+async function addressHistory(address, get = queued) {
   const rowsOf = d => (Array.isArray(d?.result) ? d.result : Array.isArray(d) ? d : []).filter(r => /^[0-9a-f]{64}$/.test(r?.tx_hash))
   const heights = new Map(), tokens = new Set()
   for (let token = ''; ;) {
@@ -4776,7 +4847,7 @@ async function addressHistory(address, get = fetch) {
   return [...heights].map(([txid, height]) => ({ txid, height }))
 }
 
-async function fetchSpv(txid, get = fetch, have = () => false) {
+async function fetchSpv(txid, get = queued, have = () => false) {
   const hexOf = text => fromHex(text.trim().replace(/^"|"$/g, ''))
   const got = new Map(), want = [txid]
   while (want.length) {
@@ -4812,7 +4883,7 @@ async function fetchSpv(txid, get = fetch, have = () => false) {
   return { txs: [...got.values()], headers: [...headers.values()] }
 }
 
-async function fetchProof(txid, get = fetch) {
+async function fetchProof(txid, get = queued) {
   const beef = readBeef(fromHex((await getText(`${WOC}/tx/${txid}/beef`, get)).trim().replace(/^"|"$/g, '')))
   const t = beef.txs.find(t => t.raw && toHex(reversed(t.id)) === txid)
   if (!t) throw new Error(`WhatsOnChain did not return ${short(txid)}`)
@@ -4824,7 +4895,7 @@ async function fetchProof(txid, get = fetch) {
   return { raw: t.raw, bump, header }
 }
 
-async function makeCoinFile(address, txid, get = fetch) {
+async function makeCoinFile(address, txid, get = queued) {
   const script = scriptForAddress(address)
   txid = txid.trim().toLowerCase()
   if (!/^[0-9a-f]{64}$/.test(txid)) throw new Error('a transaction ID is 64 characters, 0-9 and a-f')
@@ -5044,7 +5115,7 @@ return {
   words, newWords, normalise, fromWords, fromWif, keyFileText, keysFor, seal, unseal, Wallet, Store,
   readBeef, writeBeef, readBump, writeBump, bumpRoot, pathOnly, readHeader, hasWork, headerFromFields,
   writePayment, readPayment, checkPayment, makeCoinFile, coinFileText, readCoinFile, fetchProof, relayBroadcast,
-  addressHistory, fetchSpv,
+  addressHistory, fetchSpv, explorers,
   readRequest, requestText, satsOf, AgEncoder, AgDecoder, crc32, blocksForPart, seedFor, b64u, unb64u,
   qrSvg, fileHash, Reader, toHex, fromHex, idOf, scriptForAddress, Tx,
 }
