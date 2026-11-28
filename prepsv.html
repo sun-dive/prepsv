@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/DlqIJdMyKItH5IkbDZmesyo+2iDkVVxCg9aOa/Maac=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-N304IzGmATVcaL6xevwV/x/FxZOAfBTKGhhjhwxEZbo='; style-src 'sha256-7clLZxdZrPFo+kW6L/GEAkMAWwrogBkOaTOVcN8CSg8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2A4ZGhrl9+Ignl75zbkioxZdRw+zJBZ/cF7kTXLpk2k=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-QxyjhTk5XoTLbh7mhaeYIrb7ywtysoHoUDHio3iG6q8='; style-src 'sha256-7clLZxdZrPFo+kW6L/GEAkMAWwrogBkOaTOVcN8CSg8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -92,7 +92,10 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <p>Type your 12 words, or paste all 12 into the first box, and the passphrase if it has one. They stay in this page only while it is open.</p>
   <div id="open-words" class="words"></div>
   <p><input id="open-pass" type="password" placeholder="Passphrase, if it has one" autocomplete="off"></p>
+  <p class="muted small">Or, instead of the words, its key (WIF):</p>
+  <p><input id="open-wif" placeholder="The key (WIF)" autocomplete="off" spellcheck="false"></p>
   <button id="open-go">Open</button>
+  <button id="open-key-file" class="second">Open from a key file</button>
 </section>
 
 <section id="wallet" hidden>
@@ -107,6 +110,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <button id="w-add-coins" class="second">Load offline coins</button>
   <button id="w-history" class="second">History</button>
   <button id="w-show-address" class="second">Show my address</button>
+  <button id="w-save-key" class="second">Save my key (WIF)</button>
   <button id="w-settle" class="second">Settle (online)</button>
   <button id="w-backup" class="second">Save a backup</button>
   <button id="w-restore" class="second">Restore a backup</button>
@@ -4569,9 +4573,19 @@ function fromWords(phrase, passphrase = '') {
   return { seed, signer: Signer.fromSeed(seed, DEFAULT_PATH) }
 }
 
-async function keysFor(seed) {
-  const id = toHex(hmac(sha256, seed, fromUtf8('prepsv wallet id'))).slice(0, 32)
-  const key = await crypto.subtle.importKey('raw', hmac(sha256, seed, fromUtf8('prepsv storage key')), 'AES-GCM', false, ['encrypt', 'decrypt'])
+function fromWif(text) {
+  const tokens = String(text).split(/\s+/).filter(Boolean)
+  for (const t of tokens) { try { return Signer.fromWif(t) } catch { } }
+  throw new Error(tokens.length ? 'that is not a valid key (WIF): check it was copied whole' : 'paste the key (WIF), or pick a key file')
+}
+
+const keyFileText = signer => `PrepSV key (WIF) for ${signer.address()}\n${signer.toWif()}\n`
+
+async function keysFor(signer) {
+  const secret = fromHex(signer.d.toString(16).padStart(64, '0'))
+  const label = what => fromUtf8(`${what} ${signer.address()}`)
+  const id = toHex(hmac(sha256, secret, label('prepsv wallet id'))).slice(0, 32)
+  const key = await crypto.subtle.importKey('raw', hmac(sha256, secret, label('prepsv storage key')), 'AES-GCM', false, ['encrypt', 'decrypt'])
   return { id, key }
 }
 
@@ -4932,7 +4946,7 @@ const fileHash = bytes => toHex(sha256(bytes))
 const requestText = (address, amount) => bsvPaymentUri(address, amount)
 
 return {
-  words, newWords, normalise, fromWords, keysFor, seal, unseal, Wallet, Store,
+  words, newWords, normalise, fromWords, fromWif, keyFileText, keysFor, seal, unseal, Wallet, Store,
   readBeef, writeBeef, readBump, writeBump, bumpRoot, pathOnly, readHeader, hasWork, headerFromFields,
   writePayment, readPayment, checkPayment, makeCoinFile, coinFileText, readCoinFile, fetchProof, relayBroadcast,
   readRequest, requestText, satsOf, AgEncoder, AgDecoder, crc32, blocksForPart, seedFor, b64u, unb64u,
@@ -5132,21 +5146,39 @@ $('pass-go').onclick = () => {
 $('made-save').onclick = () => download(`prepsv-address-${made.address.slice(0, 8)}.txt`, made.address + '\n', 'text/plain')
 $('made-done').onclick = () => { made = null; show('home') }
 
-$('go-open').onclick = () => { show('open'); wordInputs($('open-words'), 'ow'); spreadPaste('ow', $('open-pass')); $('open-pass').value = '' }
+$('go-open').onclick = () => { show('open'); wordInputs($('open-words'), 'ow'); spreadPaste('ow', $('open-pass')); $('open-pass').value = ''; $('open-wif').value = '' }
+
+async function openWith(signer) {
+  const { id, key } = await P.keysFor(signer)
+  const rec = await dbGet(id)
+  const state = rec ? await P.unseal(key, rec) : {}
+  open = { id, key, wallet: new P.Wallet(signer, state) }
+  clearWords('ow')
+  $('open-pass').value = ''
+  $('open-wif').value = ''
+  if (navigator.storage?.persist) navigator.storage.persist().catch(() => {})
+  await saveWallet()
+  showWallet()
+}
 
 $('open-go').onclick = async () => {
   try {
-    const { seed, signer } = P.fromWords(wordsFrom('ow').join(' '), $('open-pass').value)
-    const { id, key } = await P.keysFor(seed)
-    const rec = await dbGet(id)
-    const state = rec ? await P.unseal(key, rec) : {}
-    open = { id, key, wallet: new P.Wallet(signer, state) }
-    clearWords('ow')
-    $('open-pass').value = ''
-    if (navigator.storage?.persist) navigator.storage.persist().catch(() => {})
-    await saveWallet()
-    showWallet()
+    const wif = $('open-wif').value.trim()
+    if (wif && (wordsFrom('ow').some(w => w.trim()) || $('open-pass').value)) throw new Error('Use the words (and passphrase) or the key, not both.')
+    await openWith(wif ? P.fromWif(wif) : P.fromWords(wordsFrom('ow').join(' '), $('open-pass').value).signer)
   } catch (e) { fail(e) }
+}
+
+$('open-key-file').onclick = async () => {
+  const f = await pickFile()
+  if (!f) return
+  try { await openWith(P.fromWif(new TextDecoder().decode(f.bytes))) } catch (e) { fail(e) }
+}
+
+$('w-save-key').onclick = () => {
+  const name = `prepsv-key-${open.wallet.address.slice(0, 8)}.txt`
+  download(name, P.keyFileText(open.wallet.signer), 'text/plain')
+  say(`Key saved: ${name}. It opens this wallet on its own, without the words or a passphrase.`, 'ok')
 }
 
 function showWallet() {

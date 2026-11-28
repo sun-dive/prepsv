@@ -31,7 +31,8 @@ else: trust stays with the people, as with an IOU, and a coin paid twice leaves 
 evidence.
 
 PrepSV's wallets are standard BIP-39 wallets at `m/44'/236'/0'/0/0`, so any wallet using that path can open one from
-its 12 words.
+its 12 words. **Save my key** writes its key (WIF) to a file, which PrepSV, or any wallet that takes a WIF, opens
+too.
 
 ## The code
 

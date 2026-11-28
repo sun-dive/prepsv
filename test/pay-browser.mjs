@@ -6,8 +6,8 @@
  * played by this test, on a made-up chain.
  *
  *   make a wallet (a wrong word typed back is refused) · make coins spendable offline · open the wallet · load them ·
- *   ask, pay, receive · pay on offline · settle, parents first, and fetch the proofs · back up · close and reopen, typed
- *   and pasted ·
+ *   ask, pay, receive · pay on offline · settle, parents first, and fetch the proofs · back up · close and reopen, typed,
+ *   pasted and from its key (WIF) ·
  *   check a copy of the file · the way back to the main menu · a Firefox phone is paid by the Chromium one and pays it back ·
  *   a phone with no camera · Stop goes back to where the scan began · no script, policy or page errors
  *
@@ -244,6 +244,18 @@ try {
   ok(await boxes(A, 'open-words') === a.words.join(' '), 'twelve numbered words pasted into any box fill all twelve, in order')
   await click(A, 'open-go'); await waitShown(A, 'wallet')
   ok(await balance(A) === kept, 'opened from the pasted words, A has the same balance')
+  await click(A, 'w-save-key')
+  const keyFile = await newest(A, 'prepsv-key-')
+  const keyText = await readFile(keyFile, 'utf8')
+  ok(/Key saved/.test(await message(A)) && keyText.includes(a.address), 'Save my key writes a key file naming its address')
+  await click(A, 'w-close'); await click(A, 'go-open'); A.pick(keyFile); await click(A, 'open-key-file')
+  await waitShown(A, 'wallet')
+  ok(await balance(A) === kept, 'opened from its key file, A has the same balance')
+  await click(A, 'w-close'); await click(A, 'go-open'); await put(A, 'open-wif', keyText.trim().split('\n').pop()); await put(A, 'ow1', a.words[0])
+  await click(A, 'open-go')
+  ok(/not both/.test(await message(A)) && await shown(A, 'open'), 'the words and a key together are refused')
+  await put(A, 'ow1', ''); await click(A, 'open-go'); await waitShown(A, 'wallet')
+  ok(await balance(A) === kept, 'opened from its pasted key, A has the same balance')
 
   console.log('7 · check a copy')
   await click(A, 'w-close'); await click(A, 'go-check')

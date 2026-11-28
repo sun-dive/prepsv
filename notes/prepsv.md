@@ -65,10 +65,12 @@ longest chain. Settling, once online, finds both.
 
 In Chromium, every page opened from a file has the origin `file://` and shares its storage: another HTML file opened
 later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apart). So:
-- the seed is never stored. It is typed when the wallet is opened and lives only in the page;
-- everything else is sealed: AES-GCM under a key derived from the seed (`HMAC-SHA256(seed, "prepsv storage key")`),
-  filed under `HMAC-SHA256(seed, "prepsv wallet id")`. Another page can delete the record but cannot read or change
-  it, and the backup file is the same sealed record.
+- neither the seed nor the key is stored. The words or the key are given when the wallet is opened and live only in
+  the page;
+- everything else is sealed: AES-GCM under a key derived from the wallet's private key
+  (`HMAC-SHA256(key, "prepsv storage key <address>")`), filed under `HMAC-SHA256(key, "prepsv wallet id <address>")`,
+  so the 12 words and the key (WIF) open the same record. Another page can delete the record but cannot read or
+  change it, and the backup file is the same sealed record.
 
 ## The screens
 
@@ -76,6 +78,9 @@ later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apar
   leave the page when the address is shown. Those boxes never spread a paste across them: each word is typed.
 - Opening a wallet: pasting several words into a box fills the boxes from there; all 12 fill from box 1, wherever
   they are pasted. List numbers (`1.`, `2)`) and commas are dropped; more than 12 words are refused.
+- The key (WIF): **Save my key** writes `prepsv-key-<address>.txt`, a line naming the address, then the WIF. Opening
+  takes the first valid WIF in what is pasted or in a picked file, so another wallet's file holding only a WIF opens
+  too, compressed or not. The words and a key together are refused, so it is clear which one opened the wallet.
 - Scanning: the camera's frames are read with `BarcodeDetector` where the browser has it, otherwise jsQR. A request
   scan ignores codes that are not a request or an address and keeps looking.
 - A payment is shown as BRC-141 parts of `FRAME_BYTES` = 200 bytes, one every `FRAME_MS` = 250 ms, looping over

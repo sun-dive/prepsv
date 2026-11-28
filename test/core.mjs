@@ -4,7 +4,7 @@
  *
  *   1 · BRC-141: the vectors printed in the BRC, its seed-precision boundaries, its K = 3 stall, and each decoder rule
  *   2 · BEEF and Merkle paths on a real mainnet BEEF and its block's header
- *   3 · wallets: words, coin files, paying, paying on, sealing
+ *   3 · wallets: words, keys (WIF), coin files, paying, paying on, sealing
  *   4 · every payment check, each made to fail on purpose
  *
  *   node test/core.mjs
@@ -112,6 +112,19 @@ ok(P.fromWords(W.a, 'x').signer.address() !== P.fromWords(W.a).signer.address(),
   const { Signer, DEFAULT_PATH } = await import(join(pl2, 'impl/js/signer.mjs'))
   const bip39 = await import(join(pl2, 'impl/js/bip39.mjs'))
   ok(Signer.fromSeed(bip39.toSeed(W.a, ''), DEFAULT_PATH).address() === P.fromWords(W.a).signer.address(), 'Phar Lap 2 opens the same address from the same words')
+  ok(P.fromWif(Signer.fromSeed(bip39.toSeed(W.a, ''), DEFAULT_PATH).toWif()).address() === P.fromWords(W.a).signer.address(), "Phar Lap 2's key (WIF) for those words opens the same wallet")
+}
+{
+  const { Signer } = await import(join(process.env.PHARLAP2 ?? join(process.env.HOME, 'Documents', 'GitHub', 'PharLap2'), 'impl/js/signer.mjs'))
+  const s = P.fromWords(W.a, 'x').signer
+  ok(P.fromWif(s.toWif()).address() === s.address(), "a wallet's key (WIF) opens it without its words or passphrase")
+  ok(P.fromWif(P.keyFileText(s)).address() === s.address() && P.keyFileText(s).includes(s.address()), 'a key file names its address and opens its wallet')
+  ok((await P.keysFor(P.fromWif(s.toWif()))).id === (await P.keysFor(s)).id, 'the words and the key open the same stored wallet')
+  const u = Signer.fromPrivateKey(P.fromHex(s.d.toString(16).padStart(64, '0')), false)
+  ok(P.fromWif(u.toWif()).address() === u.address() && u.address() !== s.address(), 'an uncompressed key (WIF) opens its own address')
+  ok((await P.keysFor(u)).id !== (await P.keysFor(s)).id, 'and has its own storage')
+  throws(() => P.fromWif(s.toWif().slice(0, -1) + (s.toWif().endsWith('1') ? '2' : '1')), /not a valid key/, 'a key with one character changed')
+  throws(() => P.fromWif('  '), /paste the key/, 'no key at all')
 }
 
 function mine(raws) {
@@ -166,10 +179,10 @@ ok(new P.AgDecoder().accept(new P.AgEncoder(p2.payment, 200).partAt(0)), 'a paym
   ok(d.message() && hex(d.message()) === hex(p2.payment), `a ${p2.payment.length}-byte payment in ${e.K} parts arrives whole with every fourth part missed`)
 }
 {
-  const { id, key } = await P.keysFor(P.fromWords(W.a).seed)
+  const { id, key } = await P.keysFor(P.fromWords(W.a).signer)
   const back = new P.Wallet(A.signer, await P.unseal(key, await P.seal(key, A.toJSON())))
   ok(back.balance() === A.balance() && back.log.length === A.log.length, 'a sealed wallet opens with its coins and history')
-  const other = await P.keysFor(P.fromWords(W.b).seed)
+  const other = await P.keysFor(P.fromWords(W.b).signer)
   ok(other.id !== id, 'another wallet has another storage ID')
   let refused = false
   try { await P.unseal(other.key, await P.seal(key, A.toJSON())) } catch { refused = true }
