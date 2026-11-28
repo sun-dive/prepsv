@@ -24,6 +24,7 @@ words into a copy you have not checked.
 | **In an emergency** | Copy PrepSV and the coins' file to your phone, open your wallet with its 12 words, and tap **Load offline coins** |
 | **Pay** | The payee asks for an amount and shows a QR code. You scan it, confirm, and show the payment. The payee scans it and sees ✓ Paid |
 | **Settle** | When the network is back, **Settle** sends every payment, oldest first, and fetches their proofs |
+| **Online** | An open wallet with a connection shows what the network holds for its address, payments not yet in a block included, and fetches their proofs |
 
 Every payment carries its coins' history back to coins that are in a block, with their Merkle proofs and block
 headers, so a payee needs nothing in advance. No offline check can show that a coin was not also paid to someone

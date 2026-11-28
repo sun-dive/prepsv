@@ -38,9 +38,10 @@ Each block is the module's text with three changes and no others:
 | `writePayment`, `readPayment` | A payment: `PSV1`, the Atomic BEEF, then the 80-byte headers of its proofs' blocks. A plain Atomic BEEF from another wallet is read as a payment with no headers |
 | `checkPayment` | The payee's checks, below |
 | `Store` | The transactions a wallet holds, each with its proof once mined, and block headers by Merkle root. `history` lists a transaction's unmined ancestry, parents first; `atomic` writes it as a payment |
-| `Wallet` | One seed's wallet: its coins are the outputs to its address that no held transaction spends. `pay` selects coins at 100 sat/KB (`coins.select`), signs (`Signer.signP2PKH`) and returns the payment. `receive` checks and keeps one |
+| `Wallet` | One seed's wallet: its coins are the outputs to its address that no held transaction spends. `pay` selects coins at 100 sat/KB (`coins.select`), signs (`Signer.signP2PKH`) and returns the payment. `receive` checks and keeps one. `refresh` takes what the network holds for its address, below |
 | `keysFor`, `seal`, `unseal` | Storage, below |
-| `makeCoinFile`, `fetchProof`, `relayBroadcast` | The only network code. A coin file is fetched once, from WhatsOnChain's BEEF for the funding transaction and its block's header. `relayBroadcast` is Phar Lap 2's: WhatsOnChain and BananaBlocks, the first to accept wins |
+| `makeCoinFile`, `fetchProof`, `relayBroadcast` | A coin file is fetched once, from WhatsOnChain's BEEF for the funding transaction and its block's header. `relayBroadcast` is Phar Lap 2's: WhatsOnChain and BananaBlocks, the first to accept wins |
+| `addressHistory`, `fetchSpv` | An address's transactions, in a block or not, read as Phar Lap 2's `getFullAddressHistory` reads them: every page of the confirmed history, then the unconfirmed. `fetchSpv` takes a transaction's BEEF, or its hex where WhatsOnChain gives no BEEF, and keeps fetching until every transaction not in a block has its parents, stopping at 50; each proof must match its block's header |
 | `AgEncoder`, `AgDecoder`, `crc32`, `blocksForPart` | BRC-141, from its specification. The decoder follows §7 and §8: it locks onto one session, switches only after three parts of another in a row, pins the block size, peels coded parts, bounds what it buffers, and emits nothing until the CRC-32 of the whole matches |
 | `readRequest`, `requestText`, `satsOf` | The request QR: `bitcoin:<address>?amount=<BSV>`, Phar Lap 2's `bsvPaymentUri`. Amounts become sats by their digits, never by floating point |
 
@@ -71,6 +72,17 @@ later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apar
   (`HMAC-SHA256(key, "prepsv storage key <address>")`), filed under `HMAC-SHA256(key, "prepsv wallet id <address>")`,
   so the 12 words and the key (WIF) open the same record. Another page can delete the record but cannot read or
   change it, and the backup file is the same sealed record.
+
+## The network check
+
+- An open wallet checks the network as it opens and whenever the browser says it is back online; Settle checks too.
+  It reads the address's history and takes each transaction it does not hold, with its parents back to ones in a
+  block, as an SPV wallet does: it counts at once, before it is in a block. The network has accepted it, so the
+  payee's signature checks are not run on it; a payee runs them when it is paid on offline.
+- A transaction it holds that is still not in a block is not fetched again until the history puts it in one; then its
+  proof is added and it is counted once.
+- What it finds goes into History, as received or paid (a coin spent by another copy of the wallet), and is marked as
+  sent, since the network has it. No connection: the wallet says so and keeps what it holds.
 
 ## The screens
 

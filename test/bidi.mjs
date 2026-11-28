@@ -1,10 +1,11 @@
 // © 2026 sun-dive — Apache License 2.0 (see LICENSE).
 /**
  * A headless Firefox driven through WebDriver BiDi, with the same face as cdp.mjs's Chromium (name, ev, until,
- * problems, close): its own profile in the system's temp folder, removed on close.
+ * problems, close): its own profile in the system's temp folder, removed on close, with every request sent to a proxy
+ * that does not exist, so the page has no network.
  */
 import { spawn } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -14,6 +15,9 @@ const freePort = () => new Promise(res => { const s = createServer(); s.listen(0
 
 export async function firefox(name, { preload = null } = {}) {
   const profile = await mkdtemp(join(tmpdir(), `prepsv-${name}-`))
+  const noNetwork = { 'network.proxy.type': 1, 'network.proxy.http': '"127.0.0.1"', 'network.proxy.http_port': 9,
+    'network.proxy.ssl': '"127.0.0.1"', 'network.proxy.ssl_port': 9 }
+  await writeFile(join(profile, 'user.js'), Object.entries(noNetwork).map(([k, v]) => `user_pref("${k}", ${v});\n`).join(''))
   const port = await freePort()
   const proc = spawn(process.env.FIREFOX ?? 'firefox', ['--headless', '--no-remote', '--profile', profile, `--remote-debugging-port=${port}`], { stdio: ['ignore', 'ignore', 'pipe'] })
   let ready = false

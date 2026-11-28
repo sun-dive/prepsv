@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2A4ZGhrl9+Ignl75zbkioxZdRw+zJBZ/cF7kTXLpk2k=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-wy0vAi18/mJn4RgZ/B4TC3VJ2b7Edp1bkan9oSSEZ3A='; style-src 'sha256-lrXxY4yQF8Fozh/x/iA9rJ38FqAgqq1WULACj/UyHls='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1YdkgXyZazDPu1pLnppGvVC+TLWnRxD6dbD9vzLs+1w=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-OvaS4YHeWhXfnVvKHqk3kUFluwchN+LmucErjpQvjIQ='; style-src 'sha256-lrXxY4yQF8Fozh/x/iA9rJ38FqAgqq1WULACj/UyHls='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -106,6 +106,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
     <div class="muted small">Balance</div>
     <div id="w-balance" class="balance"></div>
     <div id="w-unsettled" class="muted small"></div>
+    <div id="w-net" class="muted small"></div>
     <div id="w-disputed" class="bad small" hidden></div>
   </div>
   <button id="w-ask">Ask to be paid</button>
@@ -4693,6 +4694,39 @@ class Wallet {
     return out
   }
   unproven() { return [...this.store.txs].filter(([, e]) => !e.bump).map(([id]) => id) }
+  netOf(id) {
+    const tx = Tx.parse(this.store.txs.get(id).raw)
+    let net = 0
+    for (const o of tx.outputs) if (equals(o.script, this.script)) net += o.value
+    for (const i of tx.inputs) {
+      const p = this.store.txs.get(wireToTxid(i.txid))
+      const o = p && Tx.parse(p.raw).outputs[i.vout]
+      if (o && equals(o.script, this.script)) net -= o.value
+    }
+    return net
+  }
+  async refresh(get = fetch) {
+    get = reach(get)
+    const r = { added: [], proven: 0, waiting: [] }
+    for (const { txid, height } of await addressHistory(this.address, get)) {
+      const had = this.store.txs.get(txid)
+      if (had?.bump || (had && !height)) continue
+      let s
+      try { s = await fetchSpv(txid, get, id => this.store.txs.has(id)) }
+      catch (e) { if (e.offline) throw e; r.waiting.push({ txid, why: e.message }); continue }
+      if (!had && this.store.txs.has(txid)) continue
+      for (const t of s.txs) { this.store.add(t.raw, t.bump); this.settled.add(idOf(t.raw)) }
+      for (const h of s.headers) this.store.addHeader(h)
+      const e = this.store.txs.get(txid)
+      if (had) { if (e.bump) r.proven++; continue }
+      const net = this.netOf(txid)
+      const h = e.bump && this.store.headers.get(toHex(bumpRoot(e.bump, txidToWire(txid))))
+      this.log.push({ dir: net < 0 ? 'out' : 'in', txid, amount: Math.abs(net), time: h ? readHeader(h).time * 1000 : Date.now(), network: true })
+      r.added.push({ txid, net })
+    }
+    this.log.sort((a, b) => a.time - b.time)
+    return r
+  }
 }
 
 async function relayBroadcast(rawHex, get = fetch) {
@@ -4707,16 +4741,75 @@ async function relayBroadcast(rawHex, get = fetch) {
   }))
 }
 
-async function getJson(url, get) {
+async function getJson(url, get, orNull = false) {
   const resp = await get(url)
+  if (orNull && resp.status === 404) return null
   if (!resp.ok) throw new Error(`${url.replace(WOC, 'WhatsOnChain')} answered ${resp.status}`)
   return resp.json()
 }
 
-async function getText(url, get) {
+async function getText(url, get, orNull = false) {
   const resp = await get(url)
+  if (orNull && resp.status === 404) return null
   if (!resp.ok) throw new Error(`${url.replace(WOC, 'WhatsOnChain')} answered ${resp.status}`)
   return resp.text()
+}
+
+const reach = get => async (...a) => {
+  try { return await get(...a) } catch { throw Object.assign(new Error('no network connection'), { offline: true }) }
+}
+
+async function addressHistory(address, get = fetch) {
+  const rowsOf = d => (Array.isArray(d?.result) ? d.result : Array.isArray(d) ? d : []).filter(r => /^[0-9a-f]{64}$/.test(r?.tx_hash))
+  const heights = new Map(), tokens = new Set()
+  for (let token = ''; ;) {
+    const d = await getJson(`${WOC}/address/${address}/confirmed/history${token ? `?token=${encodeURIComponent(token)}` : ''}`, get, true)
+    const rows = rowsOf(d)
+    for (const r of rows) heights.set(r.tx_hash, Math.max(0, r.height ?? 0))
+    const next = typeof d?.nextPageToken === 'string' ? d.nextPageToken : ''
+    if (!rows.length || !next || tokens.has(next)) break
+    tokens.add(next)
+    token = next
+  }
+  for (const r of rowsOf(await getJson(`${WOC}/address/${address}/unconfirmed/history`, get, true)))
+    if (!heights.has(r.tx_hash)) heights.set(r.tx_hash, 0)
+  return [...heights].map(([txid, height]) => ({ txid, height }))
+}
+
+async function fetchSpv(txid, get = fetch, have = () => false) {
+  const hexOf = text => fromHex(text.trim().replace(/^"|"$/g, ''))
+  const got = new Map(), want = [txid]
+  while (want.length) {
+    const id = want.pop()
+    if (got.has(id)) continue
+    if (got.size >= 50) throw new Error(`${short(txid)} has more than 50 transactions not yet in a block behind it`)
+    const text = await getText(`${WOC}/tx/${id}/beef`, get, true)
+    if (text !== null) {
+      const beef = readBeef(hexOf(text))
+      for (const t of beef.txs) {
+        if (!t.raw || got.has(idOf(t.raw))) continue
+        const bump = t.bump === null ? null : pathOnly(beef.bumps[t.bump], t.id)
+        if (t.bump !== null && !bump) throw new Error(`WhatsOnChain's proof for ${short(idOf(t.raw))} does not include it`)
+        got.set(idOf(t.raw), { raw: t.raw, bump })
+      }
+    }
+    if (!got.has(id)) {
+      const raw = hexOf(await getText(`${WOC}/tx/${id}/hex`, get))
+      if (idOf(raw) !== id) throw new Error(`WhatsOnChain returned another transaction for ${short(id)}`)
+      got.set(id, { raw, bump: null })
+    }
+    for (const t of got.values()) if (!t.bump) for (const i of Tx.parse(t.raw).inputs) {
+      const p = wireToTxid(i.txid)
+      if (!got.has(p) && !have(p)) want.push(p)
+    }
+  }
+  const headers = new Map()
+  for (const [id, t] of got) if (t.bump) {
+    let h = headers.get(t.bump.blockHeight)
+    if (!h) headers.set(t.bump.blockHeight, h = headerFromFields(await getJson(`${WOC}/block/height/${t.bump.blockHeight}`, get)))
+    if (!equals(bumpRoot(t.bump, txidToWire(id)), readHeader(h).root)) throw new Error(`the proof for ${short(id)} does not match its block`)
+  }
+  return { txs: [...got.values()], headers: [...headers.values()] }
 }
 
 async function fetchProof(txid, get = fetch) {
@@ -4951,6 +5044,7 @@ return {
   words, newWords, normalise, fromWords, fromWif, keyFileText, keysFor, seal, unseal, Wallet, Store,
   readBeef, writeBeef, readBump, writeBump, bumpRoot, pathOnly, readHeader, hasWork, headerFromFields,
   writePayment, readPayment, checkPayment, makeCoinFile, coinFileText, readCoinFile, fetchProof, relayBroadcast,
+  addressHistory, fetchSpv,
   readRequest, requestText, satsOf, AgEncoder, AgDecoder, crc32, blocksForPart, seedFor, b64u, unb64u,
   qrSvg, fileHash, Reader, toHex, fromHex, idOf, scriptForAddress, Tx,
 }
@@ -5169,6 +5263,7 @@ async function openWith(signer) {
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {})
   await saveWallet()
   showWallet()
+  checkNetwork()
 }
 
 $('open-go').onclick = async () => {
@@ -5191,8 +5286,30 @@ $('w-save-key').onclick = () => {
   say(`Key saved: ${name}. It opens this wallet on its own, without the words or a passphrase.`, 'ok')
 }
 
+let checking = null
+function checkNetwork() {
+  if (!open || checking) return checking
+  const o = open
+  $('w-net').textContent = 'Checking the network…'
+  checking = o.wallet.refresh().then(async r => {
+    if (open !== o) return
+    await saveWallet()
+    const found = r.added.map(a => `${a.net < 0 ? 'paid' : 'received'} ${amountText(Math.abs(a.net))}`)
+    $('w-net').textContent = (found.length ? `Checked the network: ${found.join(', ')}.` : 'Checked the network: up to date.') +
+      (r.waiting.length ? ` ${r.waiting.length} payment${r.waiting.length > 1 ? 's' : ''} not yet available.` : '')
+  }, e => {
+    if (open === o) $('w-net').textContent = e.offline ? 'Offline: showing what this wallet holds.' : `The network check failed: ${e.message}`
+  }).finally(() => { checking = null; if (open === o && !$('wallet').hidden) drawWallet() })
+  return checking
+}
+addEventListener('online', () => checkNetwork())
+
 function showWallet() {
   show('wallet')
+  drawWallet()
+}
+
+function drawWallet() {
   const w = open.wallet
   $('w-balance').textContent = amountText(w.balance())
   $('w-address').textContent = w.address
@@ -5286,7 +5403,7 @@ $('w-history').onclick = () => {
     const li = document.createElement('li')
     const settled = w.settled.has(e.txid) || w.store.txs.get(e.txid)?.bump
     li.textContent = `${new Date(e.time).toLocaleString()} · ${e.dir === 'in' ? 'Received' : 'Paid'} ${amountText(e.amount)}${e.disputed ? ' · paid twice, not counted' : ''} · ${settled ? 'sent' : 'not yet sent'}`
-    if (e.dir === 'out') {
+    if (e.dir === 'out' && !e.network) {
       const b = document.createElement('button')
       b.textContent = 'Show again'
       b.className = 'small'
@@ -5334,6 +5451,15 @@ $('w-settle').onclick = async () => {
     } catch (e) { line(`… ${id.slice(0, 12)}…: ${e.message}`) }
     await saveWallet()
   }
+  line(`Checking this wallet's address on the network.`)
+  try {
+    const r = await w.refresh()
+    for (const a of r.added) line(`✓ Found: ${a.net < 0 ? 'paid' : 'received'} ${amountText(Math.abs(a.net))}.`)
+    if (r.proven) line(`✓ ${r.proven} more in a block.`)
+    if (!r.added.length && !r.proven) line('✓ Nothing new.')
+    for (const x of r.waiting) line(`… ${x.txid.slice(0, 12)}…: ${x.why}`)
+  } catch (e) { line(e.offline ? '… No network connection.' : `… ${e.message}`) }
+  await saveWallet()
   line('Done.')
 }
 

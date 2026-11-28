@@ -9,7 +9,8 @@
  *   ask, pay, receive · pay on offline · settle, parents first, and fetch the proofs · back up · close and reopen, typed,
  *   pasted and from its key (WIF) ·
  *   check a copy of the file · the way back to the main menu · a Firefox phone is paid by the Chromium one and pays it back ·
- *   a phone with no camera · Stop goes back to where the scan began · no script, policy or page errors
+ *   a phone with no camera · Stop goes back to where the scan began · a wallet checks the network as it opens ·
+ *   no script, policy or page errors
  *
  *   node test/pay-browser.mjs        (CHROMIUM=…, FIREFOX=… to choose the browsers)
  */
@@ -21,6 +22,7 @@ import { tmpdir } from 'node:os'
 import { ROOT, loadCore, tally } from './load.mjs'
 import { chromium } from './cdp.mjs'
 import { firefox } from './bidi.mjs'
+import { fakeChain } from './fake-chain.mjs'
 
 const P = loadCore()
 const { ok, done } = tally('pay-browser · two phones pay each other from the file, offline')
@@ -28,7 +30,6 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const FILE = join(ROOT, 'prepsv.html')
 const PAGE = 'file://' + FILE
 const dsha = b => new Uint8Array(createHash('sha256').update(createHash('sha256').update(b).digest()).digest())
-const hexr = b => Buffer.from(b).reverse().toString('hex')
 
 const CAMERA = `(() => {
   const canvas = document.createElement('canvas')
@@ -45,56 +46,30 @@ const CAMERA = `(() => {
   if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 480, 480); return canvas.captureStream(30) }
 })()`
 
-const chain = new Map(), blocks = new Map(), relayed = []
-function mine(raws, height) {
-  const ids = raws.map(dsha)
-  let row = [...ids], levels = []
-  while (row.length > 1) {
-    if (row.length % 2) row.push(row[row.length - 1])
-    levels.push(new Map(row.map((h, i) => [i, { flags: 0, hash: h }])))
-    const next = []
-    for (let i = 0; i < row.length; i += 2) next.push(dsha(Buffer.concat([row[i], row[i + 1]])))
-    row = next
-  }
-  if (!levels.length) { const sib = dsha(Buffer.from('sibling' + height)); levels.push(new Map([[0, { flags: 0, hash: ids[0] }], [1, { flags: 0, hash: sib }]])); row = [dsha(Buffer.concat([ids[0], sib]))] }
-  const bump = { blockHeight: height, treeHeight: levels.length, levels }
-  const h = new Uint8Array(80)
-  h.set([1, 0, 0, 0], 0); h.set(row[0], 36); h.set([0x00, 0x30, 0x6e, 0x69], 68); h.set([0xff, 0xff, 0x7f, 0x20], 72)
-  for (let n = 0; ; n++) { new DataView(h.buffer).setUint32(76, n, true); if (P.hasWork(P.readHeader(h))) break }
-  blocks.set(height, h)
-  raws.forEach((raw, i) => chain.set(P.idOf(raw), { raw, bump: P.pathOnly(bump, ids[i]) }))
-}
-const fields = (h, height) => {
-  const dv = new DataView(h.buffer, h.byteOffset)
-  return { hash: hexr(dsha(h)), height, version: dv.getUint32(0, true), previousblockhash: hexr(h.subarray(4, 36)),
-    merkleroot: hexr(h.subarray(36, 68)), time: dv.getUint32(68, true), bits: hexr(h.subarray(72, 76)), nonce: dv.getUint32(76, true) }
-}
+const { chain, pool, opts, mine, woc } = fakeChain(P)
+const relayed = []
 let nextHeight = 1000
+opts.onBeef = id => {
+  const waiting = relayed.map(r => P.fromHex(r)).filter(r => !chain.has(P.idOf(r)))
+  if (waiting.length && relayed.some(r => P.idOf(P.fromHex(r)) === id)) mine(waiting, ++nextHeight)
+}
 function network(c, p) {
+  if (c.offline) return c.send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'InternetDisconnected' })
   const u = new URL(p.request.url)
   const reply = (code, body) => c.send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: code, body: Buffer.from(body).toString('base64'),
     responseHeaders: [{ name: 'Content-Type', value: 'application/json' }, { name: 'Access-Control-Allow-Origin', value: '*' },
       { name: 'Access-Control-Allow-Headers', value: 'Content-Type' }, { name: 'Access-Control-Allow-Methods', value: 'GET, POST' }] })
   if (p.request.method === 'OPTIONS') return reply(204, '')
-  let m
   if (/\/tx\/(raw|broadcast)$/.test(u.pathname)) {
     const b = JSON.parse(p.request.postData)
     const raw = b.txhex ?? b.rawtx
     if (!relayed.includes(raw)) relayed.push(raw)
-    return reply(200, JSON.stringify(P.idOf(P.fromHex(raw))))
+    const id = P.idOf(P.fromHex(raw))
+    if (!chain.has(id)) pool.set(id, P.fromHex(raw))
+    return reply(200, JSON.stringify(id))
   }
-  if ((m = /\/tx\/([0-9a-f]{64})\/beef$/.exec(u.pathname))) {
-    const waiting = relayed.map(r => P.fromHex(r)).filter(r => !chain.has(P.idOf(r)))
-    if (waiting.length && relayed.some(r => P.idOf(P.fromHex(r)) === m[1])) mine(waiting, ++nextHeight)
-    const e = chain.get(m[1])
-    if (!e) return reply(404, '"not found"')
-    return reply(200, JSON.stringify(P.toHex(P.writeBeef({ bumps: [e.bump], txs: [{ raw: e.raw, bump: 0 }] }))))
-  }
-  if ((m = /\/block\/height\/(\d+)$/.exec(u.pathname))) {
-    const h = blocks.get(Number(m[1]))
-    return h ? reply(200, JSON.stringify(fields(h, Number(m[1])))) : reply(404, '{}')
-  }
-  return reply(404, '"unknown"')
+  const a = woc(u.pathname, u.searchParams)
+  return reply(a.code, a.body)
 }
 
 async function phone(name, { camera = true } = {}) {
@@ -306,6 +281,7 @@ try {
   ok(!(await drawn(Fx, 'to-menu')), 'Firefox does not draw Return to main menu on the main menu')
   const f = await makeWallet(Fx)
   await openWallet(Fx, f.words)
+  ok(await Fx.until("/^Offline/.test(document.getElementById('w-net').textContent)", 15000).catch(() => false), 'Firefox has no network: its wallet says it is offline')
   await click(A, 'w-close'); await openWallet(A, a.words)
   await pay(A, Fx, 20000)
   ok(await balance(Fx) === 20000, 'Firefox holds the 20,000 sats Chromium paid it')
@@ -335,7 +311,39 @@ try {
   await waitShown(A, 'scan'); await click(A, 'scan-stop')
   ok(await shown(A, 'coinfile') && await A.ev("document.getElementById('cf-address').value") === 'kept', 'Stop on Scan the address goes back to that screen, with what was typed')
 
-  for (const c of phones) ok(c.problems.length === 0, `${c.name}: no script, policy or page errors (${c.problems.slice(0, 3).join(' | ')})`)
+
+  console.log('11 · a wallet checks the network as it opens')
+  const outsider = P.scriptForAddress(P.fromWords(P.newWords()).signer.address())
+  const coin = new P.Tx(1, [{ txid: dsha(Buffer.from('outside 2')), vout: 0, script: new Uint8Array(0), sequence: 0xffffffff }],
+    [{ value: 50000, script: outsider }], 0).serialize()
+  mine([coin], ++nextHeight)
+  const gift = new P.Tx(1, [{ txid: dsha(coin), vout: 0, script: new Uint8Array(0), sequence: 0xffffffff }],
+    [{ value: 7000, script: P.scriptForAddress(b.address) }, { value: 42000, script: outsider }], 0).serialize()
+  const giftId = P.idOf(gift)
+  pool.set(giftId, gift)
+  const net = (c, re) => c.until(`${re}.test(document.getElementById('w-net').textContent)`, 15000, `${re} on ${c.name}`)
+  const held = await balance(B)
+  await click(B, 'w-close'); await openWallet(B, b.words)
+  await net(B, /^Checked the network/)
+  ok(await balance(B) === held + 7000 && /received 7,000 sats/.test(await text(B, 'w-net')), 'a payment not yet in a block counts as soon as the wallet opens online')
+  await click(B, 'w-history')
+  ok(/Received 7,000 sats/.test(await text(B, 'history-list')), 'History lists the payment found on the network')
+  await click(B, 'to-menu')
+  mine([gift], ++nextHeight)
+  await B.ev("dispatchEvent(new Event('online')), true")
+  await net(B, /up to date/)
+  ok(await B.ev(`!!open.wallet.store.txs.get('${giftId}').bump`) && await balance(B) === held + 7000, 'once it is in a block, the next check adds its proof and counts it once')
+  B.offline = true
+  await B.ev("dispatchEvent(new Event('online')), true")
+  await net(B, /^Offline/)
+  ok(await balance(B) === held + 7000, 'with no connection the wallet says so and keeps what it holds')
+  B.offline = false
+
+  const noNetwork = /net::ERR_INTERNET_DISCONNECTED|CORS request did not succeed\)\. Status code: \(null\)/
+  for (const c of phones) {
+    const real = c.problems.filter(t => !noNetwork.test(t))
+    ok(real.length === 0, `${c.name}: no script, policy or page errors, a request made with no network aside (${real.slice(0, 3).join(' | ')})`)
+  }
 } catch (e) { ok(false, 'stopped: ' + e.message) }
 for (const c of phones) { await c.close(); await rm(c.downloads, { recursive: true, force: true }) }
 done()

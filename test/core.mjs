@@ -6,6 +6,8 @@
  *   2 · BEEF and Merkle paths on a real mainnet BEEF and its block's header
  *   3 · wallets: words, keys (WIF), coin files, paying, paying on, sealing
  *   4 · every payment check, each made to fail on purpose
+ *   5 · requests and amounts
+ *   6 · a wallet checks the network: its address's history, payments not yet in a block, proofs, no connection
  *
  *   node test/core.mjs
  */
@@ -13,6 +15,7 @@ import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { ROOT, loadCore, tally } from './load.mjs'
+import { fakeChain } from './fake-chain.mjs'
 
 const P = loadCore()
 const { ok, done } = tally('core · BRC-141, BEEF, wallets, payment checks')
@@ -229,4 +232,80 @@ ok(P.readRequest(P.requestText(A.address, 30000))?.amount === 30000, 'a request 
 ok(P.readRequest(A.address)?.amount === 0, 'a bare address is a request with no amount')
 ok(P.readRequest('bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=x') === null && P.readRequest('hello') === null, 'junk is not a request')
 ok(P.satsOf('0.00000001') === 1 && P.satsOf('1.5') === 150000000 && P.satsOf('21') === 2100000000 && P.satsOf('0.000000001') === null, 'BSV amounts become exact sats')
+console.log('── 6 · a wallet checks the network ──')
+{
+  const F = fakeChain(P)
+  let down = false, calls = [], height = 2000
+  const get = async url => {
+    if (down) throw new TypeError('Failed to fetch')
+    const u = new URL(url)
+    calls.push(u.pathname)
+    const a = F.woc(u.pathname, u.searchParams)
+    return { ok: a.code === 200, status: a.code, json: async () => JSON.parse(a.body), text: async () => a.body }
+  }
+  const outside = name => ({ txid: dsha(enc(name)), vout: 0, script: new Uint8Array(0), sequence: 0xffffffff })
+  const coin = (name, value, address) => new P.Tx(1, [outside(name)], [{ value, script: P.scriptForAddress(address) }], 0).serialize()
+  const mined = raw => { F.mine([raw], ++height); return raw }
+  const holding = (signer, raw) => {
+    const w = new P.Wallet(signer)
+    w.addCoins({ beef: P.writeBeef({ bumps: [F.chain.get(P.idOf(raw)).bump], txs: [{ raw, bump: 0 }] }), headers: [F.blocks.get(F.chain.get(P.idOf(raw)).bump.blockHeight)] })
+    return w
+  }
+  const me = P.fromWords(W.b).signer, them = P.fromWords(W.c).signer
+  const payer = holding(them, mined(coin('payer', 50000, them.address())))
+  mined(coin('old', 3000, me.address())); mined(coin('old2', 1000, me.address()))
+  const pend = payer.pay(me.address(), 7000)
+  F.pool.set(pend.id, payer.store.txs.get(pend.id).raw)
+
+  F.opts.pageSize = 1
+  const w = new P.Wallet(me)
+  let r = await w.refresh(get)
+  ok(calls.filter(c => c.endsWith('/confirmed/history')).length === 2 && w.balance() === 11000 && r.added.length === 3,
+    `history over two pages and a payment not yet in a block are all counted (${w.balance()} sats)`)
+  ok(w.log.length === 3 && w.log.every(e => e.dir === 'in' && e.network), 'each is in History as received')
+  const on = w.pay(them.address(), 10000)
+  ok(P.checkPayment(on.payment, { address: them.address(), amount: 10000 }).paid === 10000, 'the coin not yet in a block can be paid on offline, and a payee accepts it')
+
+  const v = new P.Wallet(P.fromWords(W.a, 'v').signer)
+  const pend2 = payer.pay(v.address, 2000)
+  F.pool.set(pend2.id, payer.store.txs.get(pend2.id).raw)
+  F.opts.poolBeef = false
+  r = await v.refresh(get)
+  ok(v.balance() === 2000 && calls.some(c => c.endsWith(`${pend.id}/hex`)), 'with no BEEF from WhatsOnChain, the payment and its history are read one by one')
+  ok(P.checkPayment(v.pay(them.address(), 1500).payment, { address: them.address(), amount: 1500 }).paid === 1500, 'and paid on offline, a payee accepts it')
+  F.opts.poolBeef = true
+
+  F.mine([payer.store.txs.get(pend.id).raw], ++height)
+  const was = w.balance(), logged = w.log.length
+  r = await w.refresh(get)
+  ok(r.proven === 1 && r.added.length === 0 && w.balance() === was && w.log.length === logged && w.store.txs.get(pend.id).bump,
+    'once it is in a block, the next check adds its proof and counts it once')
+
+  const u = new P.Wallet(P.fromWords(W.a, 'u').signer)
+  mined(coin('u', 5000, u.address))
+  await u.refresh(get)
+  const twin = new P.Wallet(u.signer, JSON.parse(JSON.stringify(u.toJSON())))
+  const elsewhere = twin.pay(them.address(), 3000)
+  F.pool.set(elsewhere.id, twin.store.txs.get(elsewhere.id).raw)
+  r = await u.refresh(get)
+  ok(u.balance() === twin.balance() && r.added[0]?.net < 0 && u.log.at(-1).dir === 'out', `a coin spent by another copy of the wallet is no longer counted (${u.balance()} sats left)`)
+  calls = []
+  await u.refresh(get)
+  ok(!calls.some(c => c.includes(elsewhere.id)), 'a payment it already holds, still not in a block, is not fetched again')
+
+  const x = new P.Wallet(P.fromWords(W.a, 'x').signer)
+  const bad = mined(coin('bad', 4000, x.address))
+  F.blocks.get(F.chain.get(P.idOf(bad)).bump.blockHeight)[40] ^= 1
+  r = await x.refresh(get)
+  ok(x.balance() === 0 && /does not match its block/.test(r.waiting[0]?.why), 'a proof that does not match its block is not counted')
+
+  const y = new P.Wallet(P.fromWords(W.a, 'y').signer)
+  mined(coin('y', 6000, y.address))
+  await Promise.all([y.refresh(get), y.refresh(get)])
+  ok(y.balance() === 6000 && y.log.length === 1, 'two checks at once count and list a payment once')
+
+  down = true
+  const kept = w.balance()
+  try { await w.refresh(get); ok(false, 'with no connection the check did not fail') } catch (e) { ok(e.offline === true && w.balance() === kept, 'with no connection the check says so and the wallet keeps what it holds') }
+}
 done()
