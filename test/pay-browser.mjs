@@ -10,6 +10,7 @@
  *   pasted and from its key (WIF) ·
  *   check a copy of the file · the way back to the main menu · a Firefox phone is paid by the Chromium one and pays it back ·
  *   a phone with no camera · Stop goes back to where the scan began · a wallet checks the network as it opens ·
+ *   the passphrase stands out and can be shown ·
  *   no script, policy or page errors
  *
  *   node test/pay-browser.mjs        (CHROMIUM=…, FIREFOX=… to choose the browsers)
@@ -95,6 +96,7 @@ const click = (c, id) => c.ev(`document.getElementById(${q(id)}).click(), true`)
 const text = (c, id) => c.ev(`document.getElementById(${q(id)}).textContent`)
 const shown = (c, id) => c.ev(`!document.getElementById(${q(id)}).hidden`)
 const drawn = (c, id) => c.ev(`document.getElementById(${q(id)}).getClientRects().length > 0`)
+const net = (c, re) => c.until(`${re}.test(document.getElementById('w-net').textContent)`, 15000, `${re} on ${c.name}`)
 const put = (c, id, v) => c.ev(`(e => { e.value = ${q(v)}; e.dispatchEvent(new Event('input')); return true })(document.getElementById(${q(id)}))`)
 const waitShown = (c, id, ms) => c.until(`!document.getElementById(${q(id)}).hidden`, ms, `${id} on ${c.name}`)
 const message = c => text(c, 'msg')
@@ -300,6 +302,9 @@ try {
     /type or paste the address instead/.test(await message(C)), 'no camera: Scan the address says so, and the screen and what was typed stay')
   const nc = await makeWallet(C)
   await openWallet(C, nc.words)
+  await net(C, /Nothing has ever been paid/)
+  ok((await text(C, 'w-net')).includes(nc.address) && /passphrase/.test(await text(C, 'w-net')) && await C.ev("document.getElementById('w-net').classList.contains('bad')"),
+    'a wallet nothing has ever been paid to says so, names its address and points to the passphrase')
   await click(C, 'w-pay')
   await said(C, /no camera/)
   ok(await shown(C, 'wallet') && /cannot scan their request/.test(await message(C)), 'no camera: Pay says it cannot scan their request, and the wallet stays')
@@ -323,7 +328,6 @@ try {
     [{ value: 7000, script: P.scriptForAddress(b.address) }, { value: 42000, script: outsider }], 0).serialize()
   const giftId = P.idOf(gift)
   pool.set(giftId, gift)
-  const net = (c, re) => c.until(`${re}.test(document.getElementById('w-net').textContent)`, 15000, `${re} on ${c.name}`)
   const held = await balance(B)
   await click(B, 'w-close'); await openWallet(B, b.words)
   await net(B, /^Checked the network/)
@@ -344,6 +348,23 @@ try {
   const lanes = Map.groupBy(arrivals, r => `${r.phone} ${r.host}`)
   const closest = Math.min(...[...lanes.values()].flatMap(rs => rs.slice(1).map((r, i) => r.at - rs[i].at)))
   ok(arrivals.length >= 20 && closest >= 290, `each phone's requests to an explorer arrive one at a time, ${Math.round(closest)} ms apart or more (${arrivals.length} requests)`)
+  console.log('12 · the passphrase stands out, and can be shown')
+  await click(C, 'w-close'); await click(C, 'go-open')
+  ok(await C.ev("!!document.getElementById('open-pass').closest('.card.pass') && getComputedStyle(document.getElementById('open-pass').closest('.card')).borderTopWidth === '2px'"),
+    'on Open, the passphrase has its own highlighted box under the words')
+  const kind = (c, id) => c.ev(`document.getElementById(${q(id)}).type`)
+  const reveal = (c, id) => c.ev(`document.querySelector('[data-reveal=${q(id)}]').click(), document.querySelector('[data-reveal=${q(id)}]').textContent`)
+  for (const id of ['open-pass', 'pass-1', 'pass-2']) {
+    await put(C, id, 'my Pass phrase')
+    const hidden = await kind(C, id), label = await reveal(C, id), shown = await kind(C, id), back = await reveal(C, id)
+    ok(hidden === 'password' && shown === 'text' && label === 'Hide' && back === 'Show' && await kind(C, id) === 'password' &&
+      await C.ev(`document.getElementById(${q(id)}).value`) === 'my Pass phrase', `${id}: Show reveals what was typed, Hide covers it again`)
+    ok(await C.ev(`(i => i.autocapitalize === 'none' && i.getAttribute('autocorrect') === 'off' && i.spellcheck === false)(document.getElementById(${q(id)}))`),
+      `${id}: a shown passphrase is never capitalised or corrected by the phone`)
+  }
+  await reveal(C, 'open-pass'); await click(C, 'to-root'); await click(C, 'go-open')
+  ok(await kind(C, 'open-pass') === 'password', 'a passphrase left shown is covered again when the screen changes')
+
   const noNetwork = /net::ERR_INTERNET_DISCONNECTED|CORS request did not succeed\)\. Status code: \(null\)/
   for (const c of phones) {
     const real = c.problems.filter(t => !noNetwork.test(t))

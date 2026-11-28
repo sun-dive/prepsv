@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wu6X8rw5LcWM+f3Zcci0fK2iAx7+cZXBZ/pHoriGZoU=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-OvaS4YHeWhXfnVvKHqk3kUFluwchN+LmucErjpQvjIQ='; style-src 'sha256-lrXxY4yQF8Fozh/x/iA9rJ38FqAgqq1WULACj/UyHls='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-8DzXt7DNknkBnU+GCDNzosRP6B7JiNHahjps/0Y2TzI=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-nAhixKvUHMGk8uHGDmFiNNnOSf2ptJvJmvv3DoVT8p8='; style-src 'sha256-WjxaIaYbaJgsgzNEwHW2haVcNPBHF/uxVsaPgZP8hAg='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -14,6 +14,13 @@ body { margin: 0 auto; max-width: 34em; padding: 16px; background: var(--bg); co
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 12px }
 header button.small { margin: 0 }
 #version { margin-left: auto }
+.card.pass { border: 2px solid var(--accent) }
+.pass b { display: block; font-size: 19px; margin-bottom: 4px }
+.pass p { margin: 0 0 10px }
+.pass p:last-child { margin: 0 }
+.reveal { display: flex; gap: 8px; align-items: center }
+.reveal input { flex: 1; min-width: 0 }
+.reveal button { margin: 0; flex: none }
 h1 { font-size: 26px; margin: 0; letter-spacing: 0.02em; cursor: pointer }
 h2 { font-size: 21px; margin: 4px 0 12px }
 p { margin: 0 0 12px }
@@ -75,8 +82,8 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   </div>
   <div id="make-4" hidden>
     <p>A passphrase is optional. If you add one, you need the words and the passphrase to open the wallet, and if you forget it the coins are gone. Leave both empty for none.</p>
-    <p><input id="pass-1" type="password" placeholder="Passphrase (optional)" autocomplete="off"></p>
-    <p><input id="pass-2" type="password" placeholder="The same passphrase again" autocomplete="off"></p>
+    <p class="reveal"><input id="pass-1" type="password" placeholder="Passphrase (optional)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="second small" data-reveal="pass-1">Show</button></p>
+    <p class="reveal"><input id="pass-2" type="password" placeholder="The same passphrase again" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="second small" data-reveal="pass-2">Show</button></p>
     <button id="pass-go">Make my wallet</button>
   </div>
 </section>
@@ -94,7 +101,11 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <h2>Open my wallet</h2>
   <p>Type your 12 words, or paste all 12 into the first box, and the passphrase if it has one. They stay in this page only while it is open.</p>
   <div id="open-words" class="words"></div>
-  <p><input id="open-pass" type="password" placeholder="Passphrase, if it has one" autocomplete="off"></p>
+  <div class="card pass">
+    <b>Passphrase</b>
+    <p class="small">Did you give this wallet a passphrase? Type it here. Without it, the same 12 words open a different, empty wallet.</p>
+    <p class="reveal"><input id="open-pass" type="password" placeholder="Passphrase (empty if it has none)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="second small" data-reveal="open-pass">Show</button></p>
+  </div>
   <p class="muted small">Or, instead of the words, its key (WIF):</p>
   <p><input id="open-wif" placeholder="The key (WIF)" autocomplete="off" spellcheck="false"></p>
   <button id="open-go">Open</button>
@@ -4778,8 +4789,9 @@ class Wallet {
   }
   async refresh(get = queued) {
     get = reach(get)
-    const r = { added: [], proven: 0, waiting: [] }
-    for (const { txid, height } of await addressHistory(this.address, get)) {
+    const found = await addressHistory(this.address, get)
+    const r = { history: found.length, added: [], proven: 0, waiting: [] }
+    for (const { txid, height } of found) {
       const had = this.store.txs.get(txid)
       if (had?.bump || (had && !height)) continue
       let s
@@ -5139,11 +5151,20 @@ let open = null
 let showing = null
 let scanning = null
 
+const reveals = [...document.querySelectorAll('[data-reveal]')]
+for (const b of reveals) b.onclick = () => {
+  const input = $(b.dataset.reveal), shown = input.type === 'password'
+  input.type = shown ? 'text' : 'password'
+  b.textContent = shown ? 'Hide' : 'Show'
+}
+function hidePasses() { for (const b of reveals) { $(b.dataset.reveal).type = 'password'; b.textContent = 'Show' } }
+
 function show(id) {
   stopFrames()
   stopCamera()
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id
   $('to-menu').hidden = ['home', 'wallet', 'made', 'pay', 'frames', 'scan'].includes(id)
+  hidePasses()
   say('')
   window.scrollTo(0, 0)
 }
@@ -5361,11 +5382,17 @@ let checking = null
 function checkNetwork() {
   if (!open || checking) return checking
   const o = open
+  $('w-net').className = 'muted small'
   $('w-net').textContent = 'Checking the network…'
   checking = o.wallet.refresh().then(async r => {
     if (open !== o) return
     await saveWallet()
     const found = r.added.map(a => `${a.net < 0 ? 'paid' : 'received'} ${amountText(Math.abs(a.net))}`)
+    if (r.history === 0 && o.wallet.store.txs.size === 0) {
+      $('w-net').className = 'bad small'
+      $('w-net').textContent = `Nothing has ever been paid to ${o.wallet.address}. If this wallet has a passphrase, close it and open it again with the passphrase.`
+      return
+    }
     $('w-net').textContent = (found.length ? `Checked the network: ${found.join(', ')}.` : 'Checked the network: up to date.') +
       (r.waiting.length ? ` ${r.waiting.length} payment${r.waiting.length > 1 ? 's' : ''} not yet available.` : '')
   }, e => {

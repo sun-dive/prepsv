@@ -84,12 +84,17 @@ later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apar
   proof is added and it is counted once.
 - What it finds goes into History, as received or paid (a coin spent by another copy of the wallet), and is marked as
   sent, since the network has it. No connection: the wallet says so and keeps what it holds.
+- An address the network has no history for, in a wallet holding nothing, is named in red with a pointer to the
+  passphrase: the same words without it, or with a mistyped one, open a different, empty wallet and no error.
 
 ## The screens
 
 - **Return to main menu** sits in the header beside PrepSV, on every screen but home, wallet, made, pay, frames and
   scan. With a wallet open it goes to the wallet. `[hidden]` is `display: none !important`: without it, the page's
   own `button { display: block }` draws a hidden button anyway.
+- Every passphrase box has a Show button, and changing screen covers it again. The boxes turn off capitalising,
+  correcting and spell-checking, since a phone that capitalises a shown passphrase makes a different wallet. On Open,
+  the passphrase has its own bordered box under the words, saying what a missing one does.
 - Making a wallet shows 12 words from 16 random bytes and makes no wallet until all 12 are typed back. The words
   leave the page when the address is shown. Those boxes never spread a paste across them: each word is typed.
 - Each word box offers only the words starting with what is typed in it ("d" 112, "da" 10, "daw" 1), through the

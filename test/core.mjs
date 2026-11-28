@@ -260,8 +260,11 @@ console.log('── 6 · a wallet checks the network ──')
 
   F.opts.pageSize = 1
   const w = new P.Wallet(me)
+  const none = await new P.Wallet(P.fromWords(W.a, 'none').signer).refresh(get)
+  ok(none.history === 0 && none.added.length === 0, 'an address nothing was ever paid to has no history, and says so')
+  calls = []
   let r = await w.refresh(get)
-  ok(calls.filter(c => c.endsWith('/confirmed/history')).length === 2 && w.balance() === 11000 && r.added.length === 3,
+  ok(r.history === 3 && calls.filter(c => c.endsWith('/confirmed/history')).length === 2 && w.balance() === 11000 && r.added.length === 3,
     `history over two pages and a payment not yet in a block are all counted (${w.balance()} sats)`)
   ok(w.log.length === 3 && w.log.every(e => e.dir === 'in' && e.network), 'each is in History as received')
   const on = w.pay(them.address(), 10000)
