@@ -3,14 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2A4ZGhrl9+Ignl75zbkioxZdRw+zJBZ/cF7kTXLpk2k=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-wy0vAi18/mJn4RgZ/B4TC3VJ2b7Edp1bkan9oSSEZ3A='; style-src 'sha256-7clLZxdZrPFo+kW6L/GEAkMAWwrogBkOaTOVcN8CSg8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-2A4ZGhrl9+Ignl75zbkioxZdRw+zJBZ/cF7kTXLpk2k=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-wy0vAi18/mJn4RgZ/B4TC3VJ2b7Edp1bkan9oSSEZ3A='; style-src 'sha256-lrXxY4yQF8Fozh/x/iA9rJ38FqAgqq1WULACj/UyHls='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
 @media (prefers-color-scheme: dark) { :root { --bg: #141513; --fg: #ecebe7; --muted: #a9a8a2; --line: #34352f; --card: #1d1e1b; --accent: #5fb07f; --accentfg: #0d140f; --ok: #6fcf8c; --bad: #ff8f80; color-scheme: dark } }
 * { box-sizing: border-box }
 body { margin: 0 auto; max-width: 34em; padding: 16px; background: var(--bg); color: var(--fg); font: 18px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif }
-header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px }
+[hidden] { display: none !important }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 12px }
+header button.small { margin: 0 }
+#version { margin-left: auto }
 h1 { font-size: 26px; margin: 0; letter-spacing: 0.02em; cursor: pointer }
 h2 { font-size: 21px; margin: 4px 0 12px }
 p { margin: 0 0 12px }
@@ -41,7 +44,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 </style>
 </head>
 <body>
-<header><h1 id="to-root" role="button" tabindex="0" aria-label="Main menu">PrepSV</h1><span class="muted small" id="version"></span></header>
+<header><h1 id="to-root" role="button" tabindex="0" aria-label="Main menu">PrepSV</h1><button id="to-menu" class="second small" hidden>Return to main menu</button><span class="muted small" id="version"></span></header>
 <div id="msg" class="msg" hidden></div>
 <main>
 
@@ -195,7 +198,6 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 </section>
 
 </main>
-<button id="to-menu" class="second" hidden>Main menu</button>
 <datalist id="wordlist"></datalist>
 <footer>PrepSV runs only on this device. Apache License 2.0.</footer>
 <script id="core">

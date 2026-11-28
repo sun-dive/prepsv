@@ -74,6 +74,9 @@ later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apar
 
 ## The screens
 
+- **Return to main menu** sits in the header beside PrepSV, on every screen but home, wallet, made, pay, frames and
+  scan. With a wallet open it goes to the wallet. `[hidden]` is `display: none !important`: without it, the page's
+  own `button { display: block }` draws a hidden button anyway.
 - Making a wallet shows 12 words from 16 random bytes and makes no wallet until all 12 are typed back. The words
   leave the page when the address is shown. Those boxes never spread a paste across them: each word is typed.
 - Each word box offers only the words starting with what is typed in it ("d" 112, "da" 10, "daw" 1), through the
