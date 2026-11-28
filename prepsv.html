@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/DlqIJdMyKItH5IkbDZmesyo+2iDkVVxCg9aOa/Maac=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-rozaQ5p5Gb2r+pcbGUM+9BW3t6n5/bZAgpivsEy2Va0='; style-src 'sha256-7clLZxdZrPFo+kW6L/GEAkMAWwrogBkOaTOVcN8CSg8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-/DlqIJdMyKItH5IkbDZmesyo+2iDkVVxCg9aOa/Maac=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-2ydOQ6KecTvtbpY4Ue1P+55QfnjUJ4sjIYOv7hkule8='; style-src 'sha256-7clLZxdZrPFo+kW6L/GEAkMAWwrogBkOaTOVcN8CSg8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -5183,7 +5183,7 @@ $('ask-scan').onclick = () => scan('payment', async bytes => {
       : `✓ Paid: ${amountText(r.paid)}.`
     $('result-text').className = r.conflicts.length ? 'big bad' : 'big ok'
   } catch (e) { show('ask'); $('ask-1').hidden = true; $('ask-2').hidden = false; fail(e) }
-})
+}, 'This device has no camera, so it cannot read their payment.')
 
 let paying = null
 $('w-pay').onclick = () => scan('request', text => {
@@ -5194,7 +5194,7 @@ $('w-pay').onclick = () => scan('request', text => {
   $('pay-to').textContent = `To ${req.address}`
   $('pay-amount').hidden = !!req.amount
   $('pay-amount').value = ''
-})
+}, 'This device has no camera, so it cannot scan their request.')
 
 $('pay-go').onclick = async () => {
   try {
@@ -5314,7 +5314,7 @@ $('go-coinfile').onclick = () => { show('coinfile'); $('cf-address').value = '';
 $('cf-scan').onclick = () => scan('request', text => {
   show('coinfile')
   $('cf-address').value = P.readRequest(text).address
-})
+}, 'This device has no camera: type or paste the address instead.')
 $('cf-go').onclick = async () => {
   try {
     const address = $('cf-address').value.trim()
@@ -5349,14 +5349,21 @@ $('to-menu').onclick = toRoot
 $('to-root').onclick = toRoot
 $('to-root').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toRoot() } }
 
-function scan(mode, done) {
+let scanFrom = null, opening = false
+async function scan(mode, done, noCamera) {
+  if (opening || scanning) return
+  opening = true
+  const stream = await openCamera(noCamera)
+  opening = false
+  if (!stream) return
+  scanFrom = document.querySelector('main > section:not([hidden])')?.id ?? 'home'
   show('scan')
   $('scan-what').textContent = mode === 'payment' ? 'Point the camera at their moving codes.' : 'Point the camera at the QR code.'
   $('scan-progress').value = 0
   $('scan-progress').hidden = mode !== 'payment'
   const decoder = mode === 'payment' ? new P.AgDecoder() : null
   const finish = result => { stopCamera(); done(result) }
-  startCamera(text => {
+  readCodes(stream, text => {
     if (!decoder) {
       if (!P.readRequest(text)) { say('That code is not a payment request or an address. Point the camera at theirs.', 'bad'); return false }
       finish(text)
@@ -5369,13 +5376,22 @@ function scan(mode, done) {
     return false
   })
 }
-$('scan-stop').onclick = () => { stopCamera(); open ? showWallet() : show('home') }
+$('scan-stop').onclick = () => {
+  stopCamera()
+  if (scanFrom === 'wallet' && open) showWallet()
+  else show(scanFrom ?? 'home')
+}
 
-async function startCamera(onText) {
-  if (!navigator.mediaDevices?.getUserMedia) { say('This browser gives this page no camera.', 'bad'); return }
-  let stream
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }) }
-  catch (e) { say(`The camera was refused (${e.name}). Allow it for this page and try again.`, 'bad'); return }
+async function openCamera(noCamera = 'This device has no camera.') {
+  if (!navigator.mediaDevices?.getUserMedia) { say('This browser gives this page no camera.', 'bad'); return null }
+  try { return await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }) }
+  catch (e) {
+    say(e.name === 'NotFoundError' ? noCamera : `The camera was refused (${e.name}). Allow it for this page and try again.`, 'bad')
+    return null
+  }
+}
+
+function readCodes(stream, onText) {
   const v = $('scan-video')
   v.srcObject = stream
   v.play().catch(() => {})

@@ -5,10 +5,10 @@
  * drawn as QR codes, read back by jsQR, reassembled from BRC-141 parts, and checked. WhatsOnChain and BananaBlocks are
  * played by this test, on a made-up chain.
  *
- *   make a wallet (a wrong word typed back is refused) · make a coin file · open the wallet · add the coin file ·
+ *   make a wallet (a wrong word typed back is refused) · make coins spendable offline · open the wallet · load them ·
  *   ask, pay, receive · pay on offline · settle, parents first, and fetch the proofs · back up · close and reopen ·
- *   check a copy of the file · the way back to the main menu · a Firefox phone is paid by the Chromium one and pays it back · no script, policy or
- *   page errors
+ *   check a copy of the file · the way back to the main menu · a Firefox phone is paid by the Chromium one and pays it back ·
+ *   a phone with no camera · Stop goes back to where the scan began · no script, policy or page errors
  *
  *   node test/pay-browser.mjs        (CHROMIUM=…, FIREFOX=… to choose the browsers)
  */
@@ -96,11 +96,11 @@ function network(c, p) {
   return reply(404, '"unknown"')
 }
 
-async function phone(name) {
+async function phone(name, { camera = true } = {}) {
   const c = await chromium(name)
   c.downloads = await mkdtemp(join(tmpdir(), `prepsv-dl-${name}-`))
   await c.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: c.downloads })
-  await c.send('Page.addScriptToEvaluateOnNewDocument', { source: CAMERA })
+  if (camera) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: CAMERA })
   await c.send('Page.setInterceptFileChooserDialog', { enabled: true })
   let next = null
   c.pick = f => { next = f }
@@ -271,6 +271,29 @@ try {
   ok(await balance(Fx) === 20000, 'Firefox holds the 20,000 sats Chromium paid it')
   await pay(Fx, A, 3000)
   ok(await balance(Fx) < 17000 && await balance(Fx) > 16900, 'Firefox paid 3,000 back from its unsettled coin, with change')
+
+  console.log('10 · a phone with no camera; Stop goes back to where the scan began')
+  const C = await phone('C', { camera: false })
+  phones.push(C)
+  const said = (c, re) => c.until(`${re}.test(document.getElementById('msg').textContent)`, 10000, `${re} on ${c.name}`)
+  await click(C, 'go-coinfile'); await put(C, 'cf-address', 'typed'); await put(C, 'cf-txid', 'typed id'); await click(C, 'cf-scan')
+  await said(C, /no camera/)
+  ok(await shown(C, 'coinfile') && await C.ev("document.getElementById('cf-address').value + '/' + document.getElementById('cf-txid').value") === 'typed/typed id' &&
+    /type or paste the address instead/.test(await message(C)), 'no camera: Scan the address says so, and the screen and what was typed stay')
+  const nc = await makeWallet(C)
+  await openWallet(C, nc.words)
+  await click(C, 'w-pay')
+  await said(C, /no camera/)
+  ok(await shown(C, 'wallet') && /cannot scan their request/.test(await message(C)), 'no camera: Pay says it cannot scan their request, and the wallet stays')
+  await click(C, 'w-ask'); await put(C, 'ask-amount', '1000'); await click(C, 'ask-go'); await click(C, 'ask-scan')
+  await said(C, /no camera/)
+  ok(await shown(C, 'ask-2') && /cannot read their payment/.test(await message(C)), 'no camera: Scan their payment says so, and the request stays on screen')
+  await click(A, 'to-root'); await click(A, 'w-pay')
+  await waitShown(A, 'scan'); await click(A, 'scan-stop')
+  ok(await shown(A, 'wallet'), 'Stop on a Pay scan goes back to the wallet')
+  await click(A, 'w-close'); await click(A, 'go-coinfile'); await put(A, 'cf-address', 'kept'); await click(A, 'cf-scan')
+  await waitShown(A, 'scan'); await click(A, 'scan-stop')
+  ok(await shown(A, 'coinfile') && await A.ev("document.getElementById('cf-address').value") === 'kept', 'Stop on Scan the address goes back to that screen, with what was typed')
 
   for (const c of phones) ok(c.problems.length === 0, `${c.name}: no script, policy or page errors (${c.problems.slice(0, 3).join(' | ')})`)
 } catch (e) { ok(false, 'stopped: ' + e.message) }
