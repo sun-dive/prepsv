@@ -38,7 +38,7 @@ Each block is the module's text with three changes and no others:
 | `writePayment`, `readPayment` | A payment: `PSV1`, the Atomic BEEF, then the 80-byte headers of its proofs' blocks. A plain Atomic BEEF from another wallet is read as a payment with no headers |
 | `checkPayment` | The payee's checks, below |
 | `Store` | The transactions a wallet holds, each with its proof once mined, and block headers by Merkle root. `history` lists a transaction's unmined ancestry, parents first; `atomic` writes it as a payment |
-| `Wallet` | One seed's wallet: its coins are the outputs to its address that no held transaction spends. `pay` selects coins at 100 sat/KB (`coins.select`), signs (`Signer.signP2PKH`) and returns the payment. `receive` checks and keeps one. `refresh` takes what the network holds for its address, below. `merge` takes in another copy's records: they only grow (a transaction, then its proof; log entries; settled, disputed, conflicts), so the union loses nothing and is the same from either side |
+| `Wallet` | One seed's wallet: its coins are the outputs to its address that no held transaction spends. `pay` selects coins at 100 sat/KB (`coins.select`), signs (`Signer.signP2PKH`) and returns the payment. `receive` checks and keeps one. `refresh` takes what the network holds for its address, below. `standing` works out what counts when two of its transactions spend the same coin (below). `merge` takes in another copy's records: they only grow (a transaction, then its proof; log entries; settled, disputed, conflicts), so the union loses nothing and is the same from either side |
 | `keysFor`, `seal`, `unseal` | Storage, below |
 | `lockWif`, `unlockWif`, `isLocked` | A key kept under a passphrase: AES-GCM under PBKDF2-SHA256 of the passphrase (NFKD, as BIP-39 reads it), `PASS_ROUNDS` = 600,000, a fresh 16-byte salt each time. Written `passphrase:` then salt, IV and ciphertext in hex. A wrong passphrase fails the AES-GCM check and says so |
 | `loadSecret`, `saveSecret` | Phar Lap 2's `src/keystore.js`: a secret sealed under a non-extractable AES-GCM key kept beside it in IndexedDB, read back after every save |
@@ -132,6 +132,13 @@ Every page opened from a file shares one storage: another HTML file opened later
   the backup was saved and how many payments it added, and in red when this wallet holds payments the backup does not
   (`Wallet.logDiff`). Merging adds and never removes, so an older backup loses nothing; it can only say it is older than
   this copy, not than a copy in another browser.
+- **The same coins paid from two copies** (two browsers, or a device and a backup) meet when one copy's backup is
+  loaded into the other, or when one copy checks the network. `Wallet.standing` groups transactions that spend the same
+  coin. One in a block wins; else the only one the network accepted (Settle, or found by the network check); the rest,
+  and everything built on them, did not go through: not counted, not sent again, not asked for a proof, and said in red
+  on the wallet and in History. While none has won, the balance counts the choice that leaves the least, Settle sends
+  them all and the network takes one, and the wallet says in red that the same coins were paid twice. Payments disputed
+  as paid twice *to* this wallet keep their own rule, above.
 - Make coins spendable offline is filled in with the active wallet's address, else the address being checked. The
   payments found for one address are shown only while the box holds that address.
 - Making a wallet, the passphrase sits in a highlighted box, strongly advised; it stays optional.

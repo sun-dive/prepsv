@@ -423,5 +423,24 @@ console.log('── 8 · a cold wallet\'s coins file ──')
   fresh.merge(saved)
   ok(fresh.backedUp === saved.backedUp && new P.Wallet(cold, JSON.parse(JSON.stringify(fresh))).backedUp === saved.backedUp && (saved.merge(fresh), saved.backedUp === three.backedUp),
     'merging keeps the later of the two backup times')
+
+  const copy = () => { const w = new P.Wallet(cold); w.addCoins(P.readCoinFile(enc(kept.text))); return w }
+  const c1 = copy(), c2 = copy()
+  const p1 = c1.pay(them.address(), 3000), p2 = c2.pay(them.address(), 1000), p2on = c2.pay(them.address(), 5000)
+  const v1 = c1.balance(), v2 = c2.balance()
+  const both = (first, second) => { const w = copy(); w.merge(first); w.merge(second); return w }
+  const m = both(c1, c2), mr = both(c2, c1)
+  ok(m.standing().doubt.length === 1 && m.balance() === Math.min(v1, v2) && mr.balance() === Math.min(v1, v2),
+    `two copies that paid the same coin, merged either way round, count the smaller balance (${v1} and ${v2}: ${m.balance()}), not both copies' balances added (${v1 + v2})`)
+  ok(m.unsettled().includes(p1.id) && m.unsettled().includes(p2.id), 'until the network decides, Settle sends both, and the network takes one')
+  m.settled.add(p1.id)
+  const s1 = m.standing()
+  ok(s1.doubt.length === 0 && s1.beaten.has(p2.id) && s1.beaten.has(p2on.id) && m.balance() === v1 && !m.unsettled().includes(p2.id) && !m.unproven().includes(p2on.id),
+    'the network took the first: the other, and the payment built on it, did not go through, are no longer sent, and the balance is the first copy\'s')
+  mr.settled.add(p2.id)
+  ok(mr.standing().beaten.has(p1.id) && !mr.standing().beaten.has(p2on.id) && mr.balance() === v2, 'the network took the second: the first did not go through, and the payment built on the second stands')
+  const mined = both(c1, c2)
+  mined.store.txs.get(p1.id).bump = { blockHeight: 1 }
+  ok(mined.standing().beaten.has(p2.id) && mined.balance() === v1, 'a payment in a block wins over one only sent')
 }
 done()

@@ -16,7 +16,8 @@
  *   and opened again from the list, kept under its passphrase ·
  *   a browser that refuses the page a camera: the camera app films the moving codes and the request, and PrepSV reads
  *   the films, keeping what a short one held · a backup asked for after each payment, loaded as coins in another
- *   browser, and an older one called out ·
+ *   browser, and an older one called out · the same coins paid in two browsers: the smaller balance counted until the
+ *   network takes one, then the other said not to have gone through ·
  *   no script, policy or page errors
  *
  *   node test/pay-browser.mjs        (CHROMIUM=…, FIREFOX=… to choose the browsers)
@@ -92,6 +93,7 @@ opts.onBeef = id => {
   const waiting = relayed.map(r => P.fromHex(r)).filter(r => !chain.has(P.idOf(r)))
   if (waiting.length && relayed.some(r => P.idOf(P.fromHex(r)) === id)) mine(waiting, ++nextHeight)
 }
+const taken = new Map()
 const arrivals = []
 function network(c, p) {
   if (p.request.method !== 'OPTIONS') arrivals.push({ phone: c.name, host: new URL(p.request.url).host, at: performance.now() })
@@ -104,8 +106,11 @@ function network(c, p) {
   if (/\/tx\/(raw|broadcast)$/.test(u.pathname)) {
     const b = JSON.parse(p.request.postData)
     const raw = b.txhex ?? b.rawtx
-    if (!relayed.includes(raw)) relayed.push(raw)
     const id = P.idOf(P.fromHex(raw))
+    const coins = P.Tx.parse(P.fromHex(raw)).inputs.map(i => Buffer.from(i.txid).reverse().toString('hex') + ':' + i.vout)
+    if (coins.some(k => taken.has(k) && taken.get(k) !== id)) return reply(400, JSON.stringify('txn-mempool-conflict'))
+    for (const k of coins) taken.set(k, id)
+    if (!relayed.includes(raw)) relayed.push(raw)
     if (!chain.has(id)) pool.set(id, P.fromHex(raw))
     return reply(200, JSON.stringify(id))
   }
@@ -720,9 +725,37 @@ try {
   await E.until("/different wallet/.test(document.getElementById('msg').textContent)", 10000, 'the refusal')
   ok(await balance(E) === heldB, "another wallet's backup is refused")
 
+  console.log('17 · the same wallet pays the same coins in two browsers')
+  const all = await balance(B)
+  ok(await balance(E) === all, `B and E hold the same wallet, with the same ${all} sats`)
+  await B.ev(`synced(w => w.pay(${q(a.address)}, ${all - 3000})).then(() => (drawWallet(), true))`)
+  await E.ev(`synced(w => w.pay(${q(a.address)}, ${all - 5000})).then(() => (drawWallet(), true))`)
+  const vB = await balance(B), vE = await balance(E)
+  since = Date.now()
+  await click(B, 'w-backup-now')
+  const b3 = await savedFile(B, since, pre)
+  E.pick(b3); await click(E, 'w-add-coins')
+  await E.until("/^Backup saved/.test(document.getElementById('msg').textContent)", 10000, 'the backup')
+  ok(await drawn(E, 'w-twice') && /paid the same coins twice/.test(await text(E, 'w-twice')) && await balance(E) === Math.min(vB, vE),
+    `B's backup loaded where E paid the same coins: E says so in red, and counts the smaller balance (${vB} and ${vE}: ${await balance(E)}, not ${vB + vE})`)
+  E.offline = false
+  await click(E, 'w-settle')
+  await E.until("/Done\\./.test(document.getElementById('settle-log').textContent)", 30000, 'settling')
+  ok(/refused/.test(await text(E, 'settle-log')), 'Settle sends both: the network takes the first and refuses the other')
+  await click(E, 'to-wallet')
+  ok(/^1 payment did not go through/.test(await text(E, 'w-twice')) && await balance(E) === vE, `E counts the payment the network took: ${await text(E, 'w-twice')}`)
+  await click(E, 'w-history')
+  ok(await E.ev("[...document.querySelectorAll('#history-list li.bad')].some(li => /did not go through/.test(li.textContent) && !li.querySelector('button'))"),
+    'History marks it in red as not gone through, with no Show again')
+  await B.ev('checkNetwork().then(() => (drawWallet(), true))')
+  ok(/^1 payment did not go through/.test(await text(B, 'w-twice')) && await balance(B) === vE,
+    'B, checking the network, learns its own payment did not go through, and holds what E holds')
+
   const noNetwork = /net::ERR_INTERNET_DISCONNECTED|CORS request did not succeed\)\. Status code: \(null\)/
+  const refusal = /the server responded with a status of 400/
+  ok(E.problems.filter(t => refusal.test(t)).length === 2, "E's browser logged the network's refusal once from each of the two relays")
   for (const c of phones) {
-    const real = c.problems.filter(t => !noNetwork.test(t))
+    const real = c.problems.filter(t => !noNetwork.test(t) && !(c === E && refusal.test(t)))
     ok(real.length === 0, `${c.name}: no script, policy or page errors, a request made with no network aside (${real.slice(0, 3).join(' | ')})`)
   }
 } catch (e) { ok(false, 'stopped: ' + e.message) }

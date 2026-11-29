@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-G+P/wtav/kd3r5YCbopDkLx6H6N+Re4WA/31ZB4Jxpw=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-Uaj4ptXQjeTVzvcY3sIFQ01MzvfaPZK4imZ0Ndx09Ig='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wNVDJGAzDd2kbQ00wWMRdPEOuw2yewHDZm/n/Fr6vpI=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-OLGH9KutYbz45BoB5prceKCyDkydpZ3YUgzzCnOzJ9Y='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -176,6 +176,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
     <div id="w-unsettled" class="muted small"></div>
     <div id="w-net" class="muted small"></div>
     <div id="w-disputed" class="bad small" hidden></div>
+    <div id="w-twice" class="bad small" hidden></div>
   </div>
   <div id="w-unsaved" class="card warn" hidden><p>Not backed up since the last payment. Save a backup now, so it cannot be lost.</p><button id="w-backup-now">Save a backup</button></div>
   <button id="w-ask">Ask to be paid</button>
@@ -4874,12 +4875,54 @@ class Wallet {
     }
     return m
   }
-  coins() {
+  standing() {
+    const txs = new Map([...this.store.txs].map(([id, e]) => [id, { inputs: Tx.parse(e.raw).inputs.map(i => [wireToTxid(i.txid), i.vout]), mined: !!e.bump }]))
+    const close = set => {
+      for (let grew = true; grew;) {
+        grew = false
+        for (const [id, t] of txs) if (!set.has(id) && t.inputs.some(([parent]) => set.has(parent))) { set.add(id); grew = true }
+      }
+      return set
+    }
+    const rivals = skip => {
+      const by = new Map()
+      for (const [id, t] of txs) if (!skip.has(id)) for (const [parent, vout] of t.inputs) {
+        const coin = `${parent}:${vout}`
+        if (!by.has(coin)) by.set(coin, new Set())
+        by.get(coin).add(id)
+      }
+      return [...by].filter(([, ids]) => ids.size > 1).map(([coin, ids]) => ({ coin, ids: [...ids] }))
+    }
+    const disputed = close(new Set(this.disputed)), beaten = new Set()
+    const out = () => new Set([...disputed, ...beaten])
+    for (const g of rivals(disputed)) {
+      const ids = g.ids.filter(id => !beaten.has(id))
+      const sent = ids.filter(id => this.settled.has(id))
+      const won = ids.find(id => txs.get(id).mined) ?? (sent.length === 1 ? sent[0] : null)
+      if (ids.length > 1 && won) { for (const id of ids) if (id !== won) beaten.add(id); close(beaten) }
+    }
+    const doubt = rivals(out())
+    const skip = out()
+    for (const g of doubt) {
+      const ids = g.ids.filter(id => !skip.has(id))
+      if (ids.length < 2) continue
+      let least = null
+      for (const keep of ids) {
+        const trial = close(new Set([...skip, ...ids.filter(id => id !== keep)]))
+        const value = this.coinsSkipping(trial).reduce((t, c) => t + c.value, 0)
+        if (!least || value < least.value) least = { trial, value }
+      }
+      for (const id of least.trial) skip.add(id)
+    }
+    return { beaten, doubt, skip }
+  }
+  coins() { return this.coinsSkipping(this.standing().skip) }
+  coinsSkipping(skip) {
     const spent = new Set()
-    for (const [id, e] of this.store.txs) if (!this.disputed.has(id)) for (const i of Tx.parse(e.raw).inputs) spent.add(`${wireToTxid(i.txid)}:${i.vout}`)
+    for (const [id, e] of this.store.txs) if (!skip.has(id)) for (const i of Tx.parse(e.raw).inputs) spent.add(`${wireToTxid(i.txid)}:${i.vout}`)
     const out = []
     for (const [id, e] of this.store.txs) {
-      if (this.disputed.has(id)) continue
+      if (skip.has(id)) continue
       Tx.parse(e.raw).outputs.forEach((o, vout) => {
         if (equals(o.script, this.script) && !spent.has(`${id}:${vout}`))
           out.push({ txid: txidToWire(id), vout, value: o.value, script: o.script, id, mined: !!e.bump })
@@ -4937,9 +4980,9 @@ class Wallet {
     return r
   }
   unsettled() {
-    const out = [], seen = new Set()
+    const out = [], seen = new Set(this.standing().beaten)
     for (const [id, e] of this.store.txs) {
-      if (e.bump || this.settled.has(id)) continue
+      if (e.bump || this.settled.has(id) || seen.has(id)) continue
       for (const t of this.store.history(id)) {
         const x = this.store.txs.get(t)
         if (!seen.has(t) && !x.bump && !this.settled.has(t)) { seen.add(t); out.push(t) }
@@ -4947,7 +4990,7 @@ class Wallet {
     }
     return out
   }
-  unproven() { return [...this.store.txs].filter(([, e]) => !e.bump).map(([id]) => id) }
+  unproven() { const { beaten } = this.standing(); return [...this.store.txs].filter(([id, e]) => !e.bump && !beaten.has(id)).map(([id]) => id) }
   netOf(id) {
     const tx = Tx.parse(this.store.txs.get(id).raw)
     let net = 0
@@ -5737,6 +5780,13 @@ function drawWallet() {
   $('w-unsettled').textContent = u ? `${u} payment${u > 1 ? 's' : ''} not yet sent to the network.` : 'Everything is sent to the network.'
   $('w-disputed').hidden = w.conflicts.length === 0
   $('w-unsaved').hidden = w.notBackedUp().length === 0
+  const st = w.standing()
+  const failed = w.log.filter(e => st.beaten.has(e.txid)).length
+  const twice = []
+  if (st.doubt.length) twice.push('This wallet paid the same coins twice, from two copies of it (another browser or device). Only one of those payments can go through. The balance counts the smaller until Settle shows which one the network took.')
+  if (failed) twice.push(`${failed} payment${failed > 1 ? 's' : ''} did not go through: the network took another payment of the same coins. See History.`)
+  $('w-twice').hidden = twice.length === 0
+  $('w-twice').textContent = twice.join(' ')
   $('w-disputed').textContent = w.conflicts.length ? `${w.conflicts.length} coin${w.conflicts.length > 1 ? 's were' : ' was'} paid to you twice. See History.` : ''
 }
 
@@ -5840,11 +5890,14 @@ $('w-history').onclick = () => {
   const list = $('history-list')
   list.textContent = ''
   const w = open.wallet
+  const { beaten } = w.standing()
   for (const e of [...w.log].reverse()) {
     const li = document.createElement('li')
     const settled = w.settled.has(e.txid) || w.store.txs.get(e.txid)?.bump
-    li.textContent = `${new Date(e.time).toLocaleString()} · ${e.dir === 'in' ? 'Received' : 'Paid'} ${amountText(e.amount)}${e.disputed ? ' · paid twice, not counted' : ''} · ${settled ? 'sent' : 'not yet sent'}`
-    if (e.dir === 'out' && !e.network) {
+    const failed = beaten.has(e.txid)
+    li.textContent = `${new Date(e.time).toLocaleString()} · ${e.dir === 'in' ? 'Received' : 'Paid'} ${amountText(e.amount)}${e.disputed ? ' · paid twice, not counted' : ''} · ${failed ? 'did not go through: the network took another payment of the same coins' : settled ? 'sent' : 'not yet sent'}`
+    if (failed) li.className = 'bad'
+    if (e.dir === 'out' && !e.network && !failed) {
       const b = document.createElement('button')
       b.textContent = 'Show again'
       b.className = 'small'
