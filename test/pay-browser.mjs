@@ -14,11 +14,13 @@
  *   the passphrase stands out and can be shown · the active wallet is named on every screen ·
  *   a wallet kept on the device: back after its browser is killed, in a second tab (never paying a coin twice), closed
  *   and opened again from the list, kept under its passphrase ·
+ *   a browser that refuses the page a camera: the camera app films the moving codes and the request, and PrepSV reads
+ *   the films, keeping what a short one held ·
  *   no script, policy or page errors
  *
  *   node test/pay-browser.mjs        (CHROMIUM=…, FIREFOX=… to choose the browsers)
  */
-import { mkdtemp, rm, readdir, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
@@ -48,6 +50,38 @@ const CAMERA = `(() => {
   })
   setInterval(() => { ctx.fillStyle = 'rgba(255,255,255,0.01)'; ctx.fillRect(0, 0, 1, 1) }, 50)
   if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 480, 480); return canvas.captureStream(30) }
+})()`
+
+const REFUSED = `(() => {
+  window.__asks = 0
+  if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = async () => { __asks++; throw new DOMException('Permission denied', 'NotAllowedError') }
+})()`
+
+const RECORDER = `(() => {
+  const canvas = document.createElement('canvas')
+  canvas.width = 480; canvas.height = 480
+  document.body.append(canvas)
+  const ctx = canvas.getContext('2d')
+  const blank = () => { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, 480, 480) }
+  blank()
+  window.__feed = svg => new Promise(res => {
+    const img = new Image()
+    img.onload = () => { blank(); ctx.drawImage(img, 20, 20, 440, 440); res(true) }
+    img.onerror = () => res(false)
+    img.src = 'data:image/svg+xml;base64,' + btoa(svg)
+  })
+  setInterval(() => { ctx.fillStyle = 'rgba(255,255,255,0.01)'; ctx.fillRect(0, 0, 1, 1) }, 50)
+  window.__record = () => {
+    const chunks = [], r = new MediaRecorder(canvas.captureStream(30), { mimeType: 'video/webm' })
+    r.ondataavailable = e => chunks.push(e.data)
+    r.start(100)
+    window.__stop = () => new Promise(res => {
+      r.onstop = async () => { let s = ''; for (const x of new Uint8Array(await new Blob(chunks).arrayBuffer())) s += String.fromCharCode(x); res(btoa(s)) }
+      r.stop()
+    })
+    return true
+  }
+  return true
 })()`
 
 const { chain, pool, opts, mine, woc } = fakeChain(P)
@@ -82,7 +116,8 @@ async function phone(name, { camera = true, profile = null } = {}) {
   const c = await chromium(name, { profile })
   c.downloads = await mkdtemp(join(tmpdir(), `prepsv-dl-${name}-`))
   await c.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: c.downloads })
-  if (camera) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: CAMERA })
+  if (camera === true) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: CAMERA })
+  if (camera === 'refused') await c.send('Page.addScriptToEvaluateOnNewDocument', { source: REFUSED })
   await c.send('Page.setInterceptFileChooserDialog', { enabled: true })
   let next = null
   c.pick = f => { next = f }
@@ -546,6 +581,85 @@ try {
   await closeIt(D); await click(D, 'go-open'); D.pick(keyFileD); await click(D, 'open-key-file')
   await D.until(`document.getElementById('active-address').textContent === ${q(pw.address())} && !document.getElementById('wallet').hidden`, 15000, 'the wallet from its key file')
   ok(P.isLocked(await stored(D, pw.address())), 'opened from its key file, it stays kept under its passphrase')
+
+  console.log("15 · a browser that refuses the page a camera: the phone's camera app films the codes")
+  const R = await phone('R', { camera: 'refused' })
+  phones.push(R)
+  R.offline = true
+  const Rec = await chromium('film')
+  await Rec.ev(RECORDER)
+  let films = 0
+  const filmOf = async (screen, ms) => {
+    const first = await screen()
+    if (first) await Rec.ev(`__feed(${q(first)})`)
+    await Rec.ev('__record()')
+    for (let t = 0; t < ms; t += 120) { const svg = await screen(); if (svg) await Rec.ev(`__feed(${q(svg)})`); await sleep(120) }
+    const f = join(R.downloads, `film-${++films}.webm`)
+    await writeFile(f, Buffer.from(await Rec.ev('__stop()'), 'base64'))
+    return f
+  }
+  const watchFilm = async file => {
+    R.pick(file)
+    await R.ev("document.getElementById('film-what').textContent = '', true")
+    await click(R, 'film-go')
+    await R.until("job === null || document.getElementById('film-what').textContent !== ''", 30000, 'the film read')
+  }
+  const offer = () => text(R, 'film-what')
+  const r = await makeWallet(R)
+  await openWallet(R, r.words)
+  await R.ev("(c => { HTMLInputElement.prototype.click = function () { if (this.type === 'file') window.__asked = { accept: this.accept, capture: this.getAttribute('capture') }; return c.call(this) }; return true })(HTMLInputElement.prototype.click)")
+  await click(R, 'w-ask'); await put(R, 'ask-amount', '3000'); await click(R, 'ask-go'); await waitShown(R, 'ask-2')
+  await click(R, 'ask-scan')
+  await waitShown(R, 'film')
+  ok(/will not let PrepSV use the camera here \(NotAllowedError\)/.test(await offer()) && /Film their moving codes for about 10 seconds/.test(await offer()) &&
+    await text(R, 'film-go') === 'Use the camera app' && await shown(R, 'ask-2'),
+    'the camera refused: PrepSV offers the camera app, says how long to film, and the request stays on screen')
+  await click(B, 'to-wallet'); await click(B, 'w-pay'); await put(B, 'pay-address', r.address); await put(B, 'pay-amount', '3000'); await click(B, 'pay-go')
+  await waitShown(B, 'frames')
+  const codes = () => B.ev("document.getElementById('frames-qr').innerHTML")
+  await watchFilm(await filmOf(codes, 400))
+  const asked = await R.ev('__asked')
+  const first = Number((/read (\d+)%/.exec(await offer()) ?? [])[1])
+  ok(asked?.accept === 'video/*' && asked?.capture === 'environment', 'Use the camera app asks the browser for a film from the camera at the back')
+  ok(first < 100 && /Film the moving codes again, a little longer: what was read is kept/.test(await offer()) && await text(R, 'film-go') === 'Film again' && await shown(R, 'ask-2'),
+    `a film too short to hold the payment says how much it held (${first}%), and offers Film again`)
+  await R.ev('(window.__kept = job.decoder, true)')
+  await watchFilm(await filmOf(codes, 400))
+  const second = Number((/read (\d+)%/.exec(await offer()) ?? [])[1])
+  ok(await R.ev('job.decoder === __kept') && second >= first && second < 100, `a second short film adds to what the first held (${first}% then ${second}%)`)
+  await watchFilm(await filmOf(codes, 6000))
+  await waitShown(R, 'result')
+  const paidR = await text(R, 'result-text')
+  await click(R, 'to-wallet')
+  ok(paidR === '✓ Paid: 3,000 sats (0.00003 BSV).' && await balance(R) === 3000 && await R.ev('__asks') === 1,
+    'a longer film completes the payment: ✓ Paid, R holds 3,000 sats, and the live camera was asked only once')
+  await click(B, 'frames-done')
+
+  await click(R, 'w-pay'); await click(R, 'pay-scan')
+  await waitShown(R, 'film')
+  ok(await offer() === 'Film their QR code for 2 or 3 seconds, then stop. PrepSV reads the film.' && await text(R, 'film-go') === 'Open the camera app' && await R.ev('__asks') === 1,
+    'once refused, Scan their request goes straight to the camera app, without asking the browser again')
+  await watchFilm(await filmOf(async () => null, 600))
+  ok(/No payment request or address was found in the film/.test(await offer()) && await shown(R, 'pay'), 'a film with no QR code in it says so, and offers Film again')
+  await click(B, 'w-ask'); await put(B, 'ask-amount', '700'); await click(B, 'ask-go'); await waitShown(B, 'ask-2')
+  const requestB = await B.ev("document.getElementById('ask-qr').innerHTML")
+  await watchFilm(await filmOf(async () => requestB, 800))
+  ok(await shown(R, 'pay') && await value(R, 'pay-address') === await text(B, 'active-address') && await value(R, 'pay-amount') === '700',
+    "a film of their request fills in Pay with their address and amount")
+  await click(R, 'pay-go'); await waitShown(R, 'frames')
+  await click(B, 'ask-scan')
+  await scanInto(B, () => R.ev("document.getElementById('frames-qr').innerHTML"))
+  await waitShown(B, 'result')
+  ok(await text(B, 'result-text') === '✓ Paid: 700 sats (0.000007 BSV).', 'and the payment goes back to a live camera: B is paid 700 sats')
+  await click(R, 'frames-done'); await click(B, 'to-wallet')
+
+  await click(R, 'w-ask'); await put(R, 'ask-amount', '100'); await click(R, 'ask-go'); await click(R, 'ask-scan')
+  await waitShown(R, 'film')
+  const junk = join(R.downloads, 'not-a-film.webm')
+  await writeFile(junk, 'not a film')
+  await watchFilm(junk)
+  ok(/This browser could not play the film/.test(await offer()) && await shown(R, 'ask-2'), 'a file that is not a film says it could not be played, and offers Film again')
+  await Rec.close()
 
   const noNetwork = /net::ERR_INTERNET_DISCONNECTED|CORS request did not succeed\)\. Status code: \(null\)/
   for (const c of phones) {

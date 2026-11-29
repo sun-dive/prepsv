@@ -140,7 +140,14 @@ Every page opened from a file shares one storage: another HTML file opened later
   takes the first valid WIF in what is pasted or in a picked file, so another wallet's file holding only a WIF opens
   too, compressed or not. The words and a key together are refused, so it is clear which one opened the wallet.
 - Scanning: the camera's frames are read with `BarcodeDetector` where the browser has it, otherwise jsQR. A request
-  scan ignores codes that are not a request or an address and keeps looking.
+  scan ignores codes that are not a request or an address and keeps looking. Frames are read at most `FRAME_MAX` =
+  1280 px on the long side.
+- When the browser refuses the page a camera, PrepSV offers the phone's camera app instead: a file input asking for
+  `video/*` with `capture="environment"`, so the browser asks no permission and only receives the film. The film plays
+  in the scan screen through the same reader as the live camera. A film that ends short says how much of the payment it
+  held and offers Film again; the parts already read are kept for the next film. Once refused, every scan in that page
+  offers the camera app straight away. Measured on Android: Brave opens a file from Downloads as `content://…` and
+  refuses that page the camera with no prompt, and does not open `file://` addresses at all.
 - A payment is shown as BRC-141 parts of `FRAME_BYTES` = 200 bytes, one every `FRAME_MS` = 250 ms, looping over
   nine times as many parts as it has blocks, so a payee that missed any can always complete.
 - A coin file whose funding transaction is over `BIG_COIN` = 2,000 bytes says so: every payment from it carries

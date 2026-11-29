@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BpNZgy75VMXdfCPQG1iTdEk8mAaTD8regFvoa6fPUvY=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-08wnddlOIwb/l/mj5g1M6qxL30Uqc8EGE4aXz4uiClE='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BpNZgy75VMXdfCPQG1iTdEk8mAaTD8regFvoa6fPUvY=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-D04SX5SyiVxneTETsxmns6Bd9I6k8R2oHrvRA6u6rI4='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -72,6 +72,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 <div id="active" class="card" hidden><div id="active-kind" class="muted small"></div><div id="active-address" class="mono"></div></div>
 <div id="watching" class="msg small" hidden></div>
 <div id="msg" class="msg" hidden></div>
+<div id="film" class="card" hidden><p id="film-what"></p><button id="film-go">Use the camera app</button></div>
 <main>
 
 <section id="home">
@@ -5363,6 +5364,7 @@ function show(id) {
   stopFrames()
   stopCamera()
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id
+  $('film').hidden = true
   $('to-menu').hidden = ['home', 'made', 'pay', 'frames', 'scan'].includes(id)
   drawActive(id)
   hidePasses()
@@ -6012,70 +6014,128 @@ $('to-wallet').onclick = () => { if (open) showWallet() }
 $('to-root').onclick = toRoot
 $('to-root').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toRoot() } }
 
-let scanFrom = null, opening = false
+let scanFrom = null, opening = false, liveRefused = false, job = null
+const FILM = {
+  payment: 'Film their moving codes for about 10 seconds, then stop. PrepSV reads the film.',
+  request: 'Film their QR code for 2 or 3 seconds, then stop. PrepSV reads the film.'
+}
 async function scan(mode, done, noCamera) {
   if (opening || scanning) return
+  scanFrom = document.querySelector('main > section:not([hidden])')?.id ?? 'home'
+  job = { mode, done, decoder: mode === 'payment' ? new P.AgDecoder() : null }
+  if (liveRefused) { offerFilm(FILM[mode], 'Open the camera app'); return }
   opening = true
   const stream = await openCamera(noCamera)
   opening = false
   if (!stream) return
-  scanFrom = document.querySelector('main > section:not([hidden])')?.id ?? 'home'
   show('scan')
   $('scan-what').textContent = mode === 'payment' ? 'Point the camera at their moving codes.' : 'Point the camera at the QR code.'
-  $('scan-progress').value = 0
-  $('scan-progress').hidden = mode !== 'payment'
-  const decoder = mode === 'payment' ? new P.AgDecoder() : null
-  const finish = result => { stopCamera(); done(result) }
-  readCodes(stream, text => {
-    if (!decoder) {
-      if (!P.readRequest(text)) { say('That code is not a payment request or an address. Point the camera at theirs.', 'bad'); return false }
-      finish(text)
-      return true
-    }
-    decoder.accept(text)
-    $('scan-progress').value = decoder.progress
-    const m = decoder.message()
-    if (m) { finish(m); return true }
-    return false
-  })
+  showProgress()
+  $('scan-video').srcObject = stream
+  readCodes()
 }
-$('scan-stop').onclick = () => {
-  stopCamera()
+function back() {
   if (scanFrom === 'wallet' && open) showWallet()
   else show(scanFrom ?? 'home')
 }
+$('scan-stop').onclick = () => { stopCamera(); back() }
 
 async function openCamera(noCamera = 'This device has no camera.') {
-  if (!navigator.mediaDevices?.getUserMedia) { say('This browser gives this page no camera.', 'bad'); return null }
+  const refused = why => {
+    liveRefused = true
+    offerFilm(`This browser will not let PrepSV use the camera here (${why}). Use the phone's camera app instead. ${FILM[job.mode]}`, 'Use the camera app')
+    return null
+  }
+  if (!navigator.mediaDevices?.getUserMedia) return refused('no camera for this page')
   try { return await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }) }
   catch (e) {
-    say(e.name === 'NotFoundError' ? noCamera : `The camera was refused (${e.name}). Allow it for this page and try again.`, 'bad')
-    return null
+    if (e.name === 'NotFoundError') { say(noCamera, 'bad'); return null }
+    return refused(e.name)
   }
 }
 
-function readCodes(stream, onText) {
+function offerFilm(text, label) {
+  say('')
+  $('film-what').textContent = text
+  $('film-go').textContent = label
+  $('film').hidden = false
+  window.scrollTo(0, 0)
+}
+$('film-go').onclick = () => {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.accept = 'video/*'
+  input.setAttribute('capture', 'environment')
+  input.onchange = () => { if (input.files[0]) readFilm(input.files[0]) }
+  input.click()
+}
+function readFilm(file) {
+  if (!job || scanning) return
+  show('scan')
+  $('scan-what').textContent = 'Reading the film.'
+  showProgress()
   const v = $('scan-video')
-  v.srcObject = stream
+  v.onended = () => filmEnded()
+  v.onerror = () => filmEnded('This browser could not play the film.')
+  v.src = URL.createObjectURL(file)
+  readCodes()
+}
+function filmEnded(problem) {
+  if (!scanning) return
+  stopCamera()
+  back()
+  const d = job.decoder
+  offerFilm(problem ? `${problem} ${FILM[job.mode]}`
+    : d ? `PrepSV read ${Math.round(d.progress * 100)}% of their payment from the film. Film the moving codes again, a little longer: what was read is kept.`
+    : 'No payment request or address was found in the film. Film their QR code again, a little closer.', 'Film again')
+}
+
+function showProgress() {
+  $('scan-progress').hidden = !job.decoder
+  $('scan-progress').value = job.decoder?.progress ?? 0
+}
+function take(text) {
+  if (!job.decoder) {
+    if (!P.readRequest(text)) { say('That code is not a payment request or an address. Point the camera at theirs.', 'bad'); return false }
+    return finish(text)
+  }
+  job.decoder.accept(text)
+  $('scan-progress').value = job.decoder.progress
+  const m = job.decoder.message()
+  return m ? finish(m) : false
+}
+function finish(result) {
+  const { done } = job
+  job = null
+  stopCamera()
+  done(result)
+  return true
+}
+
+const FRAME_MAX = 1280
+function readCodes() {
+  const v = $('scan-video')
   v.play().catch(() => {})
   const canvas = document.createElement('canvas')
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   const detector = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['qr_code'] }) : null
   const decode = window.jsQRlib?.default ?? window.jsQRlib
-  const s = { stream, stopped: false }
+  const s = { stopped: false }
   scanning = s
   const tick = async () => {
     if (s.stopped) return
     if (v.readyState >= v.HAVE_ENOUGH_DATA && v.videoWidth > 0) {
-      canvas.width = v.videoWidth
-      canvas.height = v.videoHeight
-      ctx.drawImage(v, 0, 0)
+      const k = Math.min(1, FRAME_MAX / Math.max(v.videoWidth, v.videoHeight))
+      canvas.width = Math.round(v.videoWidth * k)
+      canvas.height = Math.round(v.videoHeight * k)
+      ctx.drawImage(v, 0, 0, canvas.width, canvas.height)
       let text = null
       try {
         if (detector) { const c = await detector.detect(canvas); text = c[0]?.rawValue ?? null }
         else { const img = ctx.getImageData(0, 0, canvas.width, canvas.height); text = decode(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' })?.data ?? null }
       } catch { text = null }
-      if (text && onText(text)) return
+      if (s.stopped) return
+      if (text && take(text)) return
     }
     requestAnimationFrame(tick)
   }
@@ -6084,9 +6144,12 @@ function readCodes(stream, onText) {
 function stopCamera() {
   if (!scanning) return
   scanning.stopped = true
-  scanning.stream.getTracks().forEach(t => t.stop())
   scanning = null
-  $('scan-video').srcObject = null
+  const v = $('scan-video')
+  v.onended = v.onerror = null
+  v.srcObject?.getTracks().forEach(t => t.stop())
+  v.srcObject = null
+  if (v.getAttribute('src')) { v.pause(); URL.revokeObjectURL(v.src); v.removeAttribute('src'); v.load() }
 }
 
 {
