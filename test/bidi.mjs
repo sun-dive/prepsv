@@ -52,6 +52,6 @@ export async function firefox(name, { preload = null } = {}) {
     throw new Error(`${name}: timed out waiting for ${what}`)
   }
   const go = url => send('browsingContext.navigate', { context, url, wait: 'complete' })
-  const close = async () => { try { ws.close() } catch { /* closed */ } proc.kill(); await sleep(600); await rm(profile, { recursive: true, force: true }) }
+  const close = async () => { try { ws.close() } catch { /* closed */ } proc.kill(); await sleep(600); await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
   return { name, send, ev, until, go, problems, close }
 }

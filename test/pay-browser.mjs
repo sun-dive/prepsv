@@ -560,6 +560,7 @@ try {
   const profile = D.profile
   await D.close({ keep: true, hard: true })
   phones.splice(phones.indexOf(D), 1)
+  await rm(D.downloads, { recursive: true, force: true })
   D = await phone('D', { profile })
   phones.push(D)
   D.offline = true

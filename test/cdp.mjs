@@ -71,7 +71,7 @@ export async function chromium(name, { profile: kept = null } = {}) {
     try { c.ws.close() } catch { /* closed */ }
     proc.kill(hard ? 'SIGKILL' : 'SIGTERM')
     await Promise.race([exited, sleep(5000)])
-    if (!keep) await rm(profile, { recursive: true, force: true })
+    if (!keep) await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
   c.profile = profile
   return c
