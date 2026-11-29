@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SfoWD0T+2bAo4XWTvJYkLrQbNXYff9gKm+yuLqAXRoE=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-K6PpLeff0qLwAnB7Nxz7nWRmZkNX7lrVYPrplxluOo4='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SfoWD0T+2bAo4XWTvJYkLrQbNXYff9gKm+yuLqAXRoE=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-rVbo73eLwRxUVLliHua62W7nfD8oPnJA9u4ykLVngVE='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -79,7 +79,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <p>Cash for when the network is down. Make a wallet, keep its coins on a drive, and pay face to face by QR code.</p>
   <div class="part">
     <button id="go-open" class="big">OPEN EMERGENCY WALLET</button>
-    <p class="muted small">Open it with its 12 words and passphrase, or with its key.</p>
+    <p class="muted small">Open your wallet, or make a new one.</p>
   </div>
   <div class="part">
     <button id="go-setup" class="second">Set up PrepSV cold storage wallet</button>
@@ -146,6 +146,11 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 
 <section id="open" hidden>
   <h2>Open my wallet</h2>
+  <div id="open-new" class="card" hidden>
+    <b>No wallet on this device yet</b>
+    <button id="open-make">Make a new wallet</button>
+    <p class="muted small">12 words to write down. It opens straight away.</p>
+  </div>
   <div id="kept" class="card" hidden>
     <b>Wallets kept on this device</b>
     <p class="muted small">Tap one to open it.</p>
@@ -156,6 +161,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
       <button id="kept-pass-go">Open</button>
     </div>
   </div>
+  <p id="open-or" hidden><b>Or open a wallet you already have:</b></p>
   <p>Type your 12 words, or paste all 12 into the first box, and the passphrase if it has one. PrepSV keeps the wallet on this device, so it opens again without the words.</p>
   <div id="open-words" class="words"></div>
   <div class="card pass">
@@ -167,6 +173,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <p><input id="open-wif" placeholder="The key (WIF)" autocomplete="off" spellcheck="false"></p>
   <button id="open-go">Open</button>
   <button id="open-key-file" class="second">Open from a key file</button>
+  <button id="open-make-2" class="second" hidden>Make a new wallet</button>
 </section>
 
 <section id="wallet" hidden>
@@ -5620,14 +5627,17 @@ function spreadPaste(prefix, after) {
 const wordsFrom = prefix => Array.from({ length: 12 }, (_, i) => $(`${prefix}${i + 1}`).value)
 const clearWords = prefix => { for (let i = 1; i <= 12; i++) { const e = $(`${prefix}${i}`); if (e) e.value = '' } }
 
-let made = null
+let made = null, makeOpens = false
 
-$('go-make').onclick = () => {
+function startMake(opens) {
+  makeOpens = opens
   show('make')
-  $('make-online').hidden = !navigator.onLine
+  $('make-online').hidden = opens || !navigator.onLine
   $('make-open').hidden = !open
   for (const id of ['make-1', 'make-2', 'make-3', 'make-4']) $(id).hidden = id !== 'make-1'
 }
+$('go-make').onclick = () => startMake(false)
+$('open-make').onclick = $('open-make-2').onclick = () => startMake(true)
 
 $('make-words').onclick = () => {
   made = { words: P.newWords() }
@@ -5678,6 +5688,12 @@ $('pass-go').onclick = async () => {
     $('pass-2').value = ''
     const closed = !!open
     if (closed) await closeWallet()
+    if (makeOpens) {
+      made = null
+      if (await openWith(signer, { pass: a })) say((a ? 'Your wallet is made and open, with a passphrase. You need the words and the passphrase to open it anywhere else.' : 'Your wallet is made and open.') +
+        (closed ? ' The wallet that was open is closed.' : ''), 'ok')
+      return
+    }
     madeAddress = made.address
     show('made')
     $('made-address').textContent = made.address
@@ -5701,6 +5717,8 @@ async function showOpen(ask = null) {
   $('open-wif').value = ''
   const list = ((await dbGet('kept')) ?? []).slice().reverse()
   $('kept').hidden = !list.length
+  $('open-new').hidden = $('open-or').hidden = !!list.length
+  $('open-make-2').hidden = !list.length
   $('kept-pass').hidden = true
   $('kept-list').replaceChildren(...list.map(k => {
     const b = document.createElement('button')
@@ -5745,6 +5763,7 @@ async function openWith(signer, { pass = '', kept = false } = {}) {
   checkNetwork()
   clearInterval(rechecking)
   rechecking = setInterval(checkNetwork, CHECK_MS)
+  return held
 }
 
 $('open-go').onclick = async () => {

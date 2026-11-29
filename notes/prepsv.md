@@ -120,6 +120,9 @@ Every page opened from a file shares one storage: another HTML file opened later
   Make a new wallet says so and offers a backup.
 - **Close the wallet** sets it aside: it stays kept. The Open screen lists the wallets kept on this device, latest
   first; one tap opens one, or asks for its passphrase first.
+- **OPEN EMERGENCY WALLET** on a device with no wallet kept shows **Make a new wallet** above the words; with wallets
+  kept, it moves under Open from a key file. It runs the cold setup's steps (`startMake(true)`), without the
+  flight-mode line, and ends in the open wallet, kept like any wallet opened (`openWith`), not on the address screen.
 - **Pay** has a box for the payee's address, typed or pasted, and **Scan their request**, which fills it and the
   amount; a pasted payment link (`bitcoin:…?amount=…`) fills both too. The box starts empty: it is the payee's address,
   not the wallet's. An address carries a checksum, checked before anything is signed, so a mistyped one is refused:

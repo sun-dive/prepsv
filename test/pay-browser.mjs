@@ -18,7 +18,8 @@
  *   the films, keeping what a short one held · a backup asked for after each payment, loaded as coins in another
  *   browser, and an older one called out · the same coins paid in two browsers: the smaller balance counted until the
  *   network takes one, then the other said not to have gone through · coins already paid to a payee refused by it, and
- *   the payer cancelling that payment ·
+ *   the payer cancelling that payment · a fresh phone offers Make a new wallet beside opening one: made, it opens
+ *   straight away, is paid by QR, and is kept under its passphrase ·
  *   no script, policy or page errors
  *
  *   node test/pay-browser.mjs        (CHROMIUM=…, FIREFOX=… to choose the browsers)
@@ -789,6 +790,50 @@ try {
   await E.until("/^Backup saved/.test(document.getElementById('msg').textContent)", 10000, 'the backup')
   ok(await balance(E) === await balance(B) && !/paid the same coins twice/.test(await text(E, 'w-twice')),
     "E loads B's newest backup and holds what B holds, with no paid-twice warning from the cancelled payment")
+
+  console.log('19 · a fresh phone offers both: make a new wallet, which opens straight away, or open one')
+  const F = await phone('F')
+  phones.push(F)
+  F.offline = true
+  ok(await F.ev("document.querySelector('#go-open + p').textContent") === 'Open your wallet, or make a new one.', 'the main menu says the emergency wallet opens a wallet or makes one')
+  await click(F, 'go-open')
+  await F.until("!document.getElementById('open-new').hidden || !document.getElementById('kept').hidden", 10000, 'the wallets kept, read')
+  ok(await drawn(F, 'open-new') && await drawn(F, 'open-or') && !(await drawn(F, 'open-make-2')) && !(await drawn(F, 'kept')) && await drawn(F, 'open-go'),
+    'with no wallet kept on the phone, Open my wallet offers Make a new wallet at the top, and opening one with its words below')
+  await click(F, 'open-make')
+  ok(await F.ev('navigator.onLine') && await shown(F, 'make') && await shown(F, 'make-1') && !(await drawn(F, 'make-online')),
+    'it starts the same steps, with no flight-mode warning, though the phone seems online')
+  await click(F, 'make-words')
+  const fw = await F.ev("[...document.querySelectorAll('#made-words .word b')].map(b => b.textContent)")
+  await click(F, 'made-written')
+  for (let i = 0; i < 12; i++) await put(F, `cw${i + 1}`, i === 7 ? (fw[7] === 'zoo' ? 'abandon' : 'zoo') : fw[i])
+  await click(F, 'check-go')
+  ok(/Word 8 does not match/.test(await message(F)) && await shown(F, 'make-3') && !(await shown(F, 'make-4')), 'a wrong word typed back still makes no wallet')
+  await put(F, 'cw8', fw[7]); await click(F, 'check-go')
+  await waitShown(F, 'make-4')
+  const passF = 'field 19'
+  await put(F, 'pass-1', passF); await put(F, 'pass-2', passF); await click(F, 'pass-go')
+  await waitShown(F, 'wallet')
+  const fAddress = P.fromWords(fw.join(' '), passF).signer.address()
+  const fSaid = await message(F)
+  ok(await bar(F) === `Wallet ${fAddress}` && await balance(F) === 0 && /^Your wallet is made and open, with a passphrase\./.test(fSaid) &&
+    await F.ev("[...document.querySelectorAll('#check-words input, #make input')].every(i => i.value === '') && document.getElementById('made-words').textContent === ''"),
+    `made, it opens straight away as the wallet for its words and passphrase, with the words gone from the page: "${fSaid}"`)
+  await pay(D, F, 1000)
+  ok(await balance(F) === 1000, 'with no connection, the new wallet is paid 1,000 sats by QR at once')
+  await closeIt(F); await click(F, 'go-open')
+  await F.until("document.querySelectorAll('#kept-list button').length > 0", 10000, 'the wallet kept')
+  ok((await keptList(F)).some(t => t === `${fAddress}passphrase`) && !(await drawn(F, 'open-new')) && !(await drawn(F, 'open-or')) && await drawn(F, 'open-make-2'),
+    'closed, it is kept on the phone under its passphrase; Open lists it, and Make a new wallet moves to the bottom')
+  await F.ev(`document.querySelector('#kept-list button[data-address=${q(fAddress)}]').click(), true`)
+  await put(F, 'kept-pass-input', passF); await click(F, 'kept-pass-go')
+  await waitShown(F, 'wallet')
+  ok(await balance(F) === 1000, 'opened again from the list, it holds the 1,000 sats')
+  await closeIt(F); await click(F, 'go-open')
+  await F.until("document.querySelectorAll('#kept-list button').length > 0", 10000, 'the wallet kept')
+  await click(F, 'open-make-2')
+  ok(await shown(F, 'make') && await shown(F, 'make-1') && !(await drawn(F, 'make-online')), 'Make a new wallet at the bottom starts the same steps')
+  await click(F, 'to-menu')
 
   const refusal = /the server responded with a status of 400/
   ok(E.problems.filter(t => refusal.test(t)).length === 2, "E's browser logged the network's refusal once from each of the two relays")
