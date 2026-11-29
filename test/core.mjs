@@ -233,6 +233,16 @@ console.log('── 5 · requests and amounts ──')
 ok(P.readRequest(P.requestText(A.address, 30000))?.amount === 30000, 'a request carries its amount exactly')
 ok(P.readRequest(A.address)?.amount === 0, 'a bare address is a request with no amount')
 ok(P.readRequest('bitcoin:1BoatSLRHtKNngkdXEeobR76b53LETtpyT?amount=x') === null && P.readRequest('hello') === null, 'junk is not a request')
+{
+  const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'
+  let changed = 0, passed = 0
+  for (let i = 0; i < A.address.length; i++) for (const c of B58) {
+    if (c === A.address[i]) continue
+    changed++
+    if (P.readRequest(A.address.slice(0, i) + c + A.address.slice(i + 1)) !== null) passed++
+  }
+  ok(changed > 1800 && passed === 0, `every address with one character changed (${changed}) is refused`)
+}
 ok(P.satsOf('0.00000001') === 1 && P.satsOf('1.5') === 150000000 && P.satsOf('21') === 2100000000 && P.satsOf('0.000000001') === null, 'BSV amounts become exact sats')
 console.log('── 6 · a wallet checks the network ──')
 {

@@ -119,6 +119,11 @@ Every page opened from a file shares one storage: another HTML file opened later
   Make a new wallet says so and offers a backup.
 - **Close the wallet** sets it aside: it stays kept. The Open screen lists the wallets kept on this device, latest
   first; one tap opens one, or asks for its passphrase first.
+- **Pay** has a box for the payee's address, typed or pasted, and **Scan their request**, which fills it and the
+  amount; a pasted payment link (`bitcoin:…?amount=…`) fills both too. The box starts empty: it is the payee's address,
+  not the wallet's. An address carries a checksum, checked before anything is signed, so a mistyped one is refused:
+  `test/core.mjs` changes each of its characters to every other and finds none accepted. Paying a typed address opens
+  no camera, so a device without one can pay.
 - Make coins spendable offline is filled in with the active wallet's address, else the address being checked. The
   payments found for one address are shown only while the box holds that address.
 - Making a wallet, the passphrase sits in a highlighted box, strongly advised; it stays optional.

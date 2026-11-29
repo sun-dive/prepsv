@@ -7,10 +7,10 @@
  *
  *   the main menu's two parts · make a wallet (a wrong word typed back is refused) · make coins spendable offline: the
  *   payment found from the address, saved once in a block, counted to 6 · open the wallet offline · load them ·
- *   ask, pay, receive · pay on offline · settle, parents first, and fetch the proofs · back up · close and reopen, typed,
+ *   ask, pay (the request scanned, or the address typed in with no camera), receive · pay on offline · settle, parents first, and fetch the proofs · back up · close and reopen, typed,
  *   pasted and from its key (WIF) ·
  *   check a copy of the file · the way back to the main menu · a Firefox phone is paid by the Chromium one and pays it back ·
- *   a phone with no camera · Stop goes back to where the scan began · a wallet checks the network as it opens ·
+ *   a phone with no camera · an address with a typo refused · Stop goes back to where the scan began · a wallet checks the network as it opens ·
  *   the passphrase stands out and can be shown · the active wallet is named on every screen ·
  *   a wallet kept on the device: back after its browser is killed, in a second tab (never paying a coin twice), closed
  *   and opened again from the list, kept under its passphrase ·
@@ -97,6 +97,7 @@ async function phone(name, { camera = true, profile = null } = {}) {
 const q = id => JSON.stringify(id)
 const click = (c, id) => c.ev(`document.getElementById(${q(id)}).click(), true`)
 const text = (c, id) => c.ev(`document.getElementById(${q(id)}).textContent`)
+const value = (c, id) => c.ev(`document.getElementById(${q(id)}).value`)
 const shown = (c, id) => c.ev(`!document.getElementById(${q(id)}).hidden`)
 const drawn = (c, id) => c.ev(`document.getElementById(${q(id)}).getClientRects().length > 0`)
 const net = (c, re) => c.until(`${re}.test(document.getElementById('w-net').textContent)`, 15000, `${re} on ${c.name}`)
@@ -154,16 +155,25 @@ async function scanInto(c, screen) {
   throw new Error(`${c.name}: the scan did not finish`)
 }
 
-async function pay(payer, payee, amount) {
+async function pay(payer, payee, amount, { typed = false } = {}) {
   await click(payee, 'w-ask'); await put(payee, 'ask-amount', String(amount)); await click(payee, 'ask-go')
   await waitShown(payee, 'ask-2')
-  const request = await payee.ev("document.getElementById('ask-qr').innerHTML")
-  await click(payer, 'w-pay')
-  await scanInto(payer, async () => request)
-  await waitShown(payer, 'pay')
-  ok((await text(payer, 'pay-what')).includes(`${amount.toLocaleString('en-US')} sats`), `${payer.name} reads ${payee.name}'s request for ${amount} sats from the camera`)
+  const to = await text(payee, 'active-address')
+  if (typed) await payer.ev("(g => { window.__cameras = 0; navigator.mediaDevices.getUserMedia = (...a) => (__cameras++, g.apply(navigator.mediaDevices, a)); return true })(navigator.mediaDevices.getUserMedia)")
+  await click(payer, 'w-pay'); await waitShown(payer, 'pay')
+  if (typed) {
+    await put(payer, 'pay-address', to); await put(payer, 'pay-amount', String(amount))
+  } else {
+    const request = await payee.ev("document.getElementById('ask-qr').innerHTML")
+    await click(payer, 'pay-scan')
+    await scanInto(payer, async () => request)
+    await waitShown(payer, 'pay')
+    ok(await value(payer, 'pay-address') === to && await value(payer, 'pay-amount') === String(amount),
+      `${payer.name} reads ${payee.name}'s request from the camera into both boxes: its address and ${amount} sats`)
+  }
   await click(payer, 'pay-go')
   await waitShown(payer, 'frames')
+  if (typed) ok(await payer.ev('__cameras') === 0, `${payer.name} pays ${payee.name}'s address typed in, without opening its camera`)
   const parts = await text(payer, 'frames-count')
   await click(payee, 'ask-scan')
   await scanInto(payee, () => payer.ev("document.getElementById('frames-qr').innerHTML"))
@@ -220,11 +230,11 @@ try {
   ok(await balance(A) === 100000 && await balance(B) === 0, 'A holds 100,000 sats from the drive, with no connection; B holds none')
   A.offline = false
 
-  console.log('4 · A pays B 30,000, then B pays A 5,000 from that unsettled coin')
+  console.log("4 · A pays B 30,000, then B pays A 5,000 from that unsettled coin, A's address typed in")
   await pay(A, B, 30000)
   const fee1 = 100000 - 30000 - await balance(A)
   ok(await balance(B) === 30000 && fee1 > 0 && fee1 < 40, `balances: B 30,000; A paid a ${fee1}-sat fee`)
-  await pay(B, A, 5000)
+  await pay(B, A, 5000, { typed: true })
   const fee2 = 30000 - 5000 - await balance(B)
   ok(await balance(A) === 100000 - 30000 - fee1 + 5000, 'A checked the whole history and holds its change plus 5,000')
 
@@ -349,15 +359,30 @@ try {
   await net(C, /Nothing has ever been paid/)
   ok((await text(C, 'w-net')).includes(nc.address) && /passphrase/.test(await text(C, 'w-net')) && await C.ev("document.getElementById('w-net').classList.contains('bad')"),
     'a wallet nothing has ever been paid to says so, names its address and points to the passphrase')
-  await click(C, 'w-pay')
+  await click(C, 'w-pay'); await waitShown(C, 'pay')
+  await put(C, 'pay-address', 'typed'); await click(C, 'pay-scan')
   await said(C, /no camera/)
-  ok(await shown(C, 'wallet') && /cannot scan their request/.test(await message(C)), 'no camera: Pay says it cannot scan their request, and the wallet stays')
+  ok(await shown(C, 'pay') && await value(C, 'pay-address') === 'typed' && /type or paste their address instead/.test(await message(C)),
+    'no camera: Pay opens with a box for their address; Scan their request says so, and what was typed stays')
+  await put(C, 'pay-address', ''); await click(C, 'pay-go')
+  ok(await shown(C, 'pay') && /Type or paste their address/.test(await message(C)), 'Pay with no address asks for one')
+  const typo = a.address.slice(0, 10) + (a.address[10] === 'z' ? 'y' : 'z') + a.address.slice(11)
+  await put(C, 'pay-address', typo); await put(C, 'pay-amount', '1000'); await click(C, 'pay-go')
+  ok(P.readRequest(typo) === null && await shown(C, 'pay') && /not a valid address/.test(await message(C)),
+    'an address with one character wrong is refused before anything is signed')
+  await put(C, 'pay-address', a.address); await put(C, 'pay-amount', '1.5'); await click(C, 'pay-go')
+  ok(await shown(C, 'pay') && /whole number/.test(await message(C)), 'an amount that is not a whole number of sats is refused')
+  await put(C, 'pay-amount', ''); await put(C, 'pay-address', P.requestText(a.address, 1234))
+  ok(await value(C, 'pay-address') === a.address && await value(C, 'pay-amount') === '1234',
+    'a payment link pasted into the address box fills in both the address and the amount')
+  await click(C, 'pay-cancel')
   await click(C, 'w-ask'); await put(C, 'ask-amount', '1000'); await click(C, 'ask-go'); await click(C, 'ask-scan')
   await said(C, /no camera/)
   ok(await shown(C, 'ask-2') && /cannot read their payment/.test(await message(C)), 'no camera: Scan their payment says so, and the request stays on screen')
-  await click(A, 'to-wallet'); await click(A, 'w-pay')
+  await click(A, 'to-wallet'); await click(A, 'w-pay'); await put(A, 'pay-amount', '777'); await click(A, 'pay-scan')
   await waitShown(A, 'scan'); await click(A, 'scan-stop')
-  ok(await shown(A, 'wallet'), 'Stop on a Pay scan goes back to the wallet')
+  ok(await shown(A, 'pay') && await value(A, 'pay-amount') === '777', 'Stop on Scan their request goes back to Pay, with what was typed')
+  await click(A, 'pay-cancel')
   await click(A, 'w-close'); await click(A, 'go-setup'); await click(A, 'go-coinfile'); await put(A, 'cf-address', 'kept'); await click(A, 'cf-scan')
   await waitShown(A, 'scan'); await click(A, 'scan-stop')
   ok(await shown(A, 'coinfile') && await A.ev("document.getElementById('cf-address').value") === 'kept', 'Stop on Scan the address goes back to that screen, with what was typed')

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BpNZgy75VMXdfCPQG1iTdEk8mAaTD8regFvoa6fPUvY=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-LeM+t9wBHOscUAuNwlpSpQuc23yrwngcV7IvM2ZLLPI='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BpNZgy75VMXdfCPQG1iTdEk8mAaTD8regFvoa6fPUvY=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-08wnddlOIwb/l/mj5g1M6qxL30Uqc8EGE4aXz4uiClE='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -211,9 +211,10 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 
 <section id="pay" hidden>
   <h2>Pay</h2>
-  <p id="pay-what" class="big"></p>
-  <p id="pay-to" class="mono"></p>
-  <p><input id="pay-amount" inputmode="numeric" placeholder="Amount in sats" hidden></p>
+  <p>Type or paste their address, or scan their request.</p>
+  <p><input id="pay-address" class="mono" placeholder="Their address" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></p>
+  <button id="pay-scan" class="second">Scan their request</button>
+  <p><input id="pay-amount" inputmode="numeric" placeholder="Amount in sats"></p>
   <button id="pay-go">Pay</button>
   <button id="pay-cancel" class="second">Cancel</button>
 </section>
@@ -5773,21 +5774,32 @@ $('ask-scan').onclick = () => scan('payment', async bytes => {
   } catch (e) { show('ask'); $('ask-1').hidden = true; $('ask-2').hidden = false; fail(e) }
 }, 'This device has no camera, so it cannot read their payment.')
 
-let paying = null
-$('w-pay').onclick = () => scan('request', text => {
-  const req = P.readRequest(text)
-  paying = req
-  show('pay')
-  $('pay-what').textContent = req.amount ? `Pay ${amountText(req.amount)}?` : 'How many sats?'
-  $('pay-to').textContent = `To ${req.address}`
-  $('pay-amount').hidden = !!req.amount
+$('w-pay').onclick = () => {
+  $('pay-address').value = ''
   $('pay-amount').value = ''
-}, 'This device has no camera, so it cannot scan their request.')
+  show('pay')
+}
+function fillPay(text) {
+  const req = P.readRequest(text)
+  $('pay-address').value = req.address
+  if (req.amount) $('pay-amount').value = String(req.amount)
+}
+$('pay-address').oninput = () => {
+  const t = $('pay-address').value.trim()
+  if (/^[a-z]+:/i.test(t) && P.readRequest(t)) fillPay(t)
+}
+$('pay-scan').onclick = () => scan('request', text => { show('pay'); fillPay(text) },
+  'This device has no camera: type or paste their address instead.')
 
 $('pay-go').onclick = async () => {
+  const typed = $('pay-address').value.trim()
+  const to = P.readRequest(typed)
+  if (!typed) { say('Type or paste their address, or scan their request.', 'bad'); return }
+  if (!to) { say('That is not a valid address. Check what was typed, or scan their request.', 'bad'); return }
+  const amount = Number($('pay-amount').value.replace(/[,\s]/g, '')) || to.amount
+  if (!Number.isInteger(amount) || amount < 1) { say('Type the amount in sats: a whole number, 1 or more.', 'bad'); return }
   try {
-    const amount = paying.amount || Number($('pay-amount').value.replace(/[,\s]/g, ''))
-    const r = await synced(w => w.pay(paying.address, amount))
+    const r = await synced(w => w.pay(to.address, amount))
     showFrames(r.payment, `Paying ${amountText(amount)}, fee ${fmt(r.fee)} sats. Hold this screen to their camera until they see ✓ Paid.`)
   } catch (e) { fail(e) }
 }
