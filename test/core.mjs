@@ -377,5 +377,24 @@ console.log('── 8 · a cold wallet\'s coins file ──')
   ok(v.balance() === r.file.value, 'the file loads into the wallet with the same balance')
   down = true
   try { await P.checkFunding(cold.address(), known, get); ok(false, 'with no connection the check did not fail') } catch (e) { ok(e.offline === true, 'with no connection the check says so') }
+
+  console.log('── 9 · a wallet kept on the device ──')
+  const wif = cold.toWif()
+  const locked = await P.lockWif(wif, 'Café crème')
+  ok(P.isLocked(locked) && !locked.includes(wif) && !P.isLocked(wif), 'a key kept under a passphrase does not carry the key in the clear')
+  ok(await P.unlockWif(locked, 'Cafe\u0301 cre\u0300me') === wif, 'the passphrase unlocks it, typed with either form of its accents')
+  try { await P.unlockWif(locked, 'cafe creme'); ok(false, 'a wrong passphrase unlocked the key') }
+  catch (e) { ok(/not this wallet's passphrase/.test(e.message), 'a wrong passphrase is refused and says so') }
+  ok(P.PASS_ROUNDS >= 600000 && await P.lockWif(wif, 'Café crème') !== locked, `PBKDF2 at ${P.PASS_ROUNDS.toLocaleString('en-US')} rounds, with a fresh salt each time`)
+  const one = new P.Wallet(cold), two = new P.Wallet(cold)
+  one.addCoins(P.readCoinFile(enc(kept.text))); two.addCoins(P.readCoinFile(enc(kept.text)))
+  const paidOne = one.pay(them.address(), 1000)
+  two.merge(one)
+  const paidTwo = two.pay(them.address(), 1000)
+  const ins = id => (one.store.txs.get(id) ?? two.store.txs.get(id)).raw
+  const coinsOf = id => P.Tx.parse(ins(id)).inputs.map(i => P.toHex(i.txid) + ':' + i.vout)
+  ok(!coinsOf(paidTwo.id).some(c => coinsOf(paidOne.id).includes(c)), "a copy that merges in the other copy's payment never pays the same coin again")
+  one.merge(two); one.merge(two)
+  ok(one.balance() === two.balance() && one.log.length === two.log.length && one.store.txs.size === two.store.txs.size, 'merging is the same from either side, and merging twice changes nothing')
 }
 done()

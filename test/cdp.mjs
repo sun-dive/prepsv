@@ -1,25 +1,19 @@
 // © 2026 sun-dive — Apache License 2.0 (see LICENSE).
 /**
  * A headless Chromium driven through DevTools, for the browser tests: its own profile in the system's temp folder,
- * every outside host unresolvable, and all of it removed on close.
+ * every outside host unresolvable, and all of it removed on close. A profile kept on close can be given to the next
+ * Chromium, as a phone switched off and on keeps its storage; `tab()` opens another tab of the same browser.
  */
 import { spawn } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-export async function chromium(name) {
-  const profile = await mkdtemp(join(tmpdir(), `prepsv-${name}-`))
-  const proc = spawn(process.env.CHROMIUM ?? 'chromium', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
-    '--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', 'about:blank'], { stdio: 'ignore' })
-  let port = null
-  for (let i = 0; i < 150 && port == null; i++) { await sleep(100); const f = join(profile, 'DevToolsActivePort'); if (existsSync(f)) port = readFileSync(f, 'utf8').split('\n')[0] }
-  if (port == null) { proc.kill(); await rm(profile, { recursive: true, force: true }); throw new Error('Chromium did not start (set CHROMIUM to its path)') }
-  const tab = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json()
-  const ws = new WebSocket(tab.webSocketDebuggerUrl)
+async function connect(name, url) {
+  const ws = new WebSocket(url)
   await new Promise(r => { ws.onopen = r })
   let id = 0
   const pending = new Map(), handlers = new Map(), problems = []
@@ -47,6 +41,32 @@ export async function chromium(name) {
     throw new Error(`${name}: timed out waiting for ${what}`)
   }
   await send('Page.enable'); await send('Runtime.enable'); await send('Log.enable'); await send('DOM.enable')
-  const close = async () => { try { ws.close() } catch { /* closed */ } proc.kill(); await sleep(400); await rm(profile, { recursive: true, force: true }) }
-  return { name, send, on, ev, until, problems, close, profile }
+  return { name, ws, send, on, ev, until, problems }
+}
+
+export async function chromium(name, { profile: kept = null } = {}) {
+  const profile = kept ?? await mkdtemp(join(tmpdir(), `prepsv-${name}-`))
+  rmSync(join(profile, 'DevToolsActivePort'), { force: true })
+  const proc = spawn(process.env.CHROMIUM ?? 'chromium', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
+    '--no-first-run', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', 'about:blank'], { stdio: 'ignore' })
+  const exited = new Promise(r => proc.once('exit', r))
+  let port = null
+  for (let i = 0; i < 150 && port == null; i++) { await sleep(100); const f = join(profile, 'DevToolsActivePort'); if (existsSync(f)) port = readFileSync(f, 'utf8').split('\n')[0] }
+  if (port == null) { proc.kill(); await rm(profile, { recursive: true, force: true }); throw new Error('Chromium did not start (set CHROMIUM to its path)') }
+  const newTab = async () => (await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json()).webSocketDebuggerUrl
+  const c = await connect(name, await newTab())
+  c.tab = async () => {
+    const t = await connect(`${name} (tab 2)`, await newTab())
+    t.go = async url => { await t.send('Page.navigate', { url }); await t.until("document.readyState === 'complete'", 15000, 'the page') }
+    t.close = () => { try { t.ws.close() } catch { /* closed */ } }
+    return t
+  }
+  c.close = async ({ keep = false, hard = false } = {}) => {
+    try { c.ws.close() } catch { /* closed */ }
+    proc.kill(hard ? 'SIGKILL' : 'SIGTERM')
+    await Promise.race([exited, sleep(5000)])
+    if (!keep) await rm(profile, { recursive: true, force: true })
+  }
+  c.profile = profile
+  return c
 }

@@ -21,7 +21,7 @@ export const PARTS = [
   'impl/js/bytes.mjs', 'impl/js/secp256k1.mjs', 'impl/js/rfc6979.mjs', 'impl/js/ecdsa.mjs', 'impl/js/bip32.mjs',
   'impl/js/address.mjs', 'impl/js/data/wordlist-english.mjs', 'impl/js/bip39.mjs', 'impl/js/script.mjs',
   'impl/js/transaction.mjs', 'impl/js/coins.mjs', 'impl/js/signer.mjs', 'impl/js/chain.mjs',
-  'src/qrcodegen.js', 'src/qr.js',
+  'src/qrcodegen.js', 'src/qr.js', 'src/keystore.js',
 ]
 export const blockName = path => '$' + basename(path).replace(/\.m?js$/, '').replace(/[^A-Za-z0-9_]/g, '_')
 

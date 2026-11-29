@@ -17,7 +17,7 @@ reach only WhatsOnChain and BananaBlocks. `tools/hash.mjs` writes it, and `preps
 
 The start of `core` is Phar Lap 2's code, one block per module, in the order of `PARTS` in `tools/pharlap2.mjs`:
 noble-hashes, then `impl/js` (bytes, secp256k1, rfc6979, ecdsa, bip32, address, the BIP-39 wordlist, bip39, script,
-transaction, coins, signer, chain), then `src/qrcodegen.js` and `src/qr.js`.
+transaction, coins, signer, chain), then `src/qrcodegen.js`, `src/qr.js` and `src/keystore.js`.
 
 Each block is the module's text with three changes and no others:
 - Phar Lap 2's copyright line is dropped (this file is Apache 2.0);
@@ -38,8 +38,10 @@ Each block is the module's text with three changes and no others:
 | `writePayment`, `readPayment` | A payment: `PSV1`, the Atomic BEEF, then the 80-byte headers of its proofs' blocks. A plain Atomic BEEF from another wallet is read as a payment with no headers |
 | `checkPayment` | The payee's checks, below |
 | `Store` | The transactions a wallet holds, each with its proof once mined, and block headers by Merkle root. `history` lists a transaction's unmined ancestry, parents first; `atomic` writes it as a payment |
-| `Wallet` | One seed's wallet: its coins are the outputs to its address that no held transaction spends. `pay` selects coins at 100 sat/KB (`coins.select`), signs (`Signer.signP2PKH`) and returns the payment. `receive` checks and keeps one. `refresh` takes what the network holds for its address, below |
+| `Wallet` | One seed's wallet: its coins are the outputs to its address that no held transaction spends. `pay` selects coins at 100 sat/KB (`coins.select`), signs (`Signer.signP2PKH`) and returns the payment. `receive` checks and keeps one. `refresh` takes what the network holds for its address, below. `merge` takes in another copy's records: they only grow (a transaction, then its proof; log entries; settled, disputed, conflicts), so the union loses nothing and is the same from either side |
 | `keysFor`, `seal`, `unseal` | Storage, below |
+| `lockWif`, `unlockWif`, `isLocked` | A key kept under a passphrase: AES-GCM under PBKDF2-SHA256 of the passphrase (NFKD, as BIP-39 reads it), `PASS_ROUNDS` = 600,000, a fresh 16-byte salt each time. Written `passphrase:` then salt, IV and ciphertext in hex. A wrong passphrase fails the AES-GCM check and says so |
+| `loadSecret`, `saveSecret` | Phar Lap 2's `src/keystore.js`: a secret sealed under a non-extractable AES-GCM key kept beside it in IndexedDB, read back after every save |
 | `checkFunding`, `fetchProof`, `relayBroadcast` | `checkFunding` reads an address's payments and the chain's height, fetches each payment's proof once it is in a block, and re-checks that block's header until it has `FINAL` = 6 confirmations, so a replaced block is noticed. Its coins file holds every payment in a block, with proofs and headers, and any payment from the address not yet in a block that spends only those; a coin any of them spends is not counted. `relayBroadcast` is Phar Lap 2's: WhatsOnChain and BananaBlocks, the first to accept wins |
 | `explorers` | Phar Lap 2's `ChainHttp` (`impl/js/chain.mjs`): every request to WhatsOnChain or BananaBlocks waits its turn in one queue per explorer, 300 ms after the one before (the explorers' limit is 250), and a 429 is asked again up to three times. Every network call in PrepSV goes through it |
 | `addressHistory`, `fetchSpv` | An address's transactions, in a block or not, read as Phar Lap 2's `getFullAddressHistory` reads them: every page of the confirmed history, then the unconfirmed. `fetchSpv` takes a transaction's BEEF, or its hex where WhatsOnChain gives no BEEF, and keeps fetching until every transaction not in a block has its parents, stopping at 50; each proof must match its block's header |
@@ -65,14 +67,23 @@ longest chain. Settling, once online, finds both.
 
 ## Storage
 
-In Chromium, every page opened from a file has the origin `file://` and shares its storage: another HTML file opened
-later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apart). So:
-- neither the seed nor the key is stored. The words or the key are given when the wallet is opened and live only in
-  the page;
-- everything else is sealed: AES-GCM under a key derived from the wallet's private key
+Every page opened from a file shares one storage: another HTML file opened later, from any folder, reads PrepSV's
+(measured, desktop Chromium and Firefox 160). So:
+- a wallet's records are sealed: AES-GCM under a key derived from the wallet's private key
   (`HMAC-SHA256(key, "prepsv storage key <address>")`), filed under `HMAC-SHA256(key, "prepsv wallet id <address>")`,
   so the 12 words and the key (WIF) open the same record. Another page can delete the record but cannot read or
-  change it, and the backup file is the same sealed record.
+  change it, and the backup file is the same sealed record;
+- every wallet opened is kept, so it opens again without the words: its key (never the words) under `kept:<address>`
+  in Phar Lap 2's keystore. A wallet opened with a passphrase is kept under that passphrase (`lockWif`), so another
+  page cannot read its key; one without is kept as Phar Lap 2 keeps its own, which another page opened from a file
+  can unseal. A wallet opened from its key alone keeps a passphrase seal it already has;
+- in PrepSV's own store, `kept` lists the kept wallets (address, and whether a passphrase seals it) and `open` names
+  the one open now, or none. Neither holds a key. Nothing kept is ever deleted: closing a wallet only clears `open`;
+- on load, PrepSV opens the `open` wallet by itself, or asks for its passphrase;
+- every tab of the browser reads the same storage, so the wallet opens in each. Every change runs under one lock per
+  wallet (`navigator.locks`, measured on file pages in both browsers): read what is stored, merge it in, change,
+  write. So a tab pays only from coins no other tab has paid, and no tab's write drops another's. A tab coming back
+  into view merges too.
 
 ## The network check
 
@@ -101,10 +112,12 @@ later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apar
   always goes to the main menu; an open wallet stays open. `[hidden]` is `display: none !important`: without it, the
   page's own `button { display: block }` draws a hidden button anyway.
 - The active wallet is named by its address under the header, on every screen: the open wallet ("Wallet"), or else
-  the wallet last made in this page ("New wallet", its address only). With a wallet open, the bar has **Return to
-  wallet**, on every screen but the wallet itself and a payment or scan under way, and OPEN EMERGENCY WALLET goes back
-  to it. Opening a wallet replaces a made one; making a wallet closes an open one, after a red box on Make a
-  new wallet says so and offers a backup. Nothing of it outlives the page.
+  the wallet last made in this page ("New wallet", its address only, never kept). With a wallet open, the bar has
+  **Return to wallet**, on every screen but the wallet itself and a payment or scan under way, and OPEN EMERGENCY
+  WALLET goes back to it. Opening a wallet replaces a made one; making a wallet closes an open one, after a red box on
+  Make a new wallet says so and offers a backup.
+- **Close the wallet** sets it aside: it stays kept. The Open screen lists the wallets kept on this device, latest
+  first; one tap opens one, or asks for its passphrase first.
 - Make coins spendable offline is filled in with the active wallet's address, else the address being checked. The
   payments found for one address are shown only while the box holds that address.
 - Every passphrase box has a Show button, and changing screen covers it again. The boxes turn off capitalising,

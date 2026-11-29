@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xK6tmV6hTDLFmOI7bjFxxVv4XS95uYAFyvo7QqneN/E=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-FB3a8KlPJK6a9ILezsT8/Yn17J/kVQ6V2G6g67vqJ1I='; style-src 'sha256-UA/Gb0XUclKtZjDKc9E6lhQjAyPMmbUAZMqBKWED9Nc='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BpNZgy75VMXdfCPQG1iTdEk8mAaTD8regFvoa6fPUvY=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-LeM+t9wBHOscUAuNwlpSpQuc23yrwngcV7IvM2ZLLPI='; style-src 'sha256-/1l5kjYztAxsxxkSsmOAJKOrjdRajCz1jzysndcUtWI='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -17,6 +17,10 @@ header button.small { margin: 0 }
 #active { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 12px; margin: 0 0 12px; border: 2px solid var(--accent) }
 #active-address { font-size: 16px; font-weight: 600 }
 #active button { margin: 0 }
+#kept-list button { text-align: left; margin: 8px 0; padding: 12px }
+#kept-list .mono { font-size: 14px }
+#kept-list button.chosen { border: 2px solid var(--accent) }
+#kept-list .tag { margin-left: 8px }
 .card.pass { border: 2px solid var(--accent) }
 .card.warn { border: 2px solid var(--bad) }
 .warn b { display: block; color: var(--bad); margin-bottom: 4px }
@@ -103,7 +107,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <div id="make-1">
     <div id="make-open" class="card warn" hidden>
       <b>A wallet is open</b>
-      <p class="small">Making a new wallet closes the wallet that is open now. Back it up first: save a backup of it, and keep its 12 words.</p>
+      <p class="small">Making a new wallet closes the wallet that is open now. It stays kept on this device, but back it up first: save a backup of it, and keep its 12 words.</p>
       <button id="make-backup" class="second">Save a backup of the open wallet</button>
     </div>
     <p>You will get 12 words. Write them on paper, in order. Anyone with the words can spend the coins, and nobody can recover the coins without them.</p>
@@ -138,7 +142,17 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 
 <section id="open" hidden>
   <h2>Open my wallet</h2>
-  <p>Type your 12 words, or paste all 12 into the first box, and the passphrase if it has one. They stay in this page only while it is open.</p>
+  <div id="kept" class="card" hidden>
+    <b>Wallets kept on this device</b>
+    <p class="muted small">Tap one to open it.</p>
+    <div id="kept-list"></div>
+    <div id="kept-pass" hidden>
+      <p class="small">This wallet is kept under its passphrase. Type it to open <span id="kept-pass-address" class="mono"></span>.</p>
+      <p class="reveal"><input id="kept-pass-input" type="password" placeholder="Passphrase" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="second small" data-reveal="kept-pass-input">Show</button></p>
+      <button id="kept-pass-go">Open</button>
+    </div>
+  </div>
+  <p>Type your 12 words, or paste all 12 into the first box, and the passphrase if it has one. PrepSV keeps the wallet on this device, so it opens again without the words.</p>
   <div id="open-words" class="words"></div>
   <div class="card pass">
     <b>Passphrase</b>
@@ -4362,6 +4376,73 @@ function qrSvg(text, opts) {
 }
 return { bsvPaymentUri, qrSvg }
 })()
+const $keystore = (() => {
+const DB = 'pharlap2-keys'
+const STORE = 'keys'
+const WALLET = 'wallet'
+
+const UNREADABLE = 'unreadable'
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open(DB, 1)
+    r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains(STORE)) r.result.createObjectStore(STORE) }
+    r.onsuccess = () => resolve(r.result)
+    r.onerror = () => reject(r.error ?? new Error('IndexedDB would not open'))
+    r.onblocked = () => reject(new Error('IndexedDB is blocked'))
+  })
+}
+
+async function idb(mode, fn) {
+  const db = await openDb()
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, mode)
+      const req = fn(tx.objectStore(STORE))
+      const failed = () => reject(tx.error ?? req.error ?? new Error('the browser did not keep it'))
+      if (mode === 'readwrite') { tx.oncomplete = () => resolve(req.result); tx.onabort = failed; tx.onerror = failed }
+      else { req.onsuccess = () => resolve(req.result); req.onerror = failed }
+    })
+  } finally { db.close() }
+}
+
+async function loadSecret(id = WALLET) {
+  if ((await idb('readonly', s => s.count(id))) === 0) return null
+  const r = await idb('readonly', s => s.get(id))
+  try {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: r.iv }, r.key, r.ct)
+    const s = JSON.parse(new TextDecoder().decode(plain))
+    if (typeof s.wif !== 'string' || s.wif === '' || (s.words !== null && typeof s.words !== 'string')) return UNREADABLE
+    return { wif: s.wif, words: s.words }
+  } catch { return UNREADABLE }
+}
+
+async function saveSecret(secret, id = WALLET) {
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const plain = new TextEncoder().encode(JSON.stringify({ wif: secret.wif, words: secret.words }))
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain))
+  plain.fill(0)
+  await idb('readwrite', s => s.put({ v: 1, key, iv, ct, saved: Date.now() }, id))
+  const back = await loadSecret(id)
+  if (back == null || back === UNREADABLE || back.wif !== secret.wif || back.words !== secret.words) {
+    throw new Error('the browser did not keep the sealed key')
+  }
+}
+
+async function forgetSecret() {
+  await idb('readwrite', s => s.delete(WALLET))
+}
+
+async function keepStorage() {
+  try {
+    if (navigator.storage?.persist == null) return null
+    if (await navigator.storage.persisted()) return true
+    return await navigator.storage.persist()
+  } catch { return null }
+}
+return { WALLET, UNREADABLE, loadSecret, saveSecret, forgetSecret, keepStorage }
+})()
 const { sha256 } = $sha2
 const { hmac } = $hmac
 const { concat, fromHex, toHex, equals, reversed, fromUtf8, toUtf8, readU32LE, u32LE } = $bytes
@@ -4376,6 +4457,7 @@ const { qrSvg, bsvPaymentUri } = $qr
 const WOC = 'https://api.whatsonchain.com/v1/bsv/main'
 const BANANA = 'https://bananablocks.com/api/v1'
 const { ChainHttp } = $chain
+const { loadSecret, saveSecret, UNREADABLE } = $keystore
 const explorers = new ChainHttp()
 const queued = (url, init) => explorers.request(url, init)
 const short = id => id.slice(0, 8) + '…'
@@ -4728,6 +4810,28 @@ async function unseal(key, rec) {
   return JSON.parse(toUtf8(new Uint8Array(plain)))
 }
 
+const PASS_ROUNDS = 600000
+const LOCKED = 'passphrase:'
+
+async function passKey(pass, salt) {
+  const base = await crypto.subtle.importKey('raw', fromUtf8(pass.normalize('NFKD')), 'PBKDF2', false, ['deriveKey'])
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: PASS_ROUNDS }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'])
+}
+
+async function lockWif(wif, pass) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12))
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await passKey(pass, salt), fromUtf8(wif)))
+  return LOCKED + [salt, iv, ct].map(toHex).join('.')
+}
+
+const isLocked = text => text.startsWith(LOCKED)
+
+async function unlockWif(text, pass) {
+  const [salt, iv, ct] = text.slice(LOCKED.length).split('.').map(fromHex)
+  try { return toUtf8(new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, await passKey(pass, salt), ct))) }
+  catch { throw new Error("That is not this wallet's passphrase.") }
+}
+
 class Wallet {
   constructor(signer, state = {}) {
     this.signer = signer
@@ -4770,6 +4874,16 @@ class Wallet {
     return out
   }
   balance() { return this.coins().reduce((t, c) => t + c.value, 0) }
+  merge(other) {
+    for (const e of other.store.txs.values()) this.store.add(e.raw, e.bump)
+    for (const h of other.store.headers.values()) this.store.addHeader(h)
+    const known = new Set(this.log.map(e => e.txid + e.dir))
+    for (const e of other.log) if (!known.has(e.txid + e.dir)) this.log.push(e)
+    for (const id of other.settled) this.settled.add(id)
+    for (const id of other.disputed) this.disputed.add(id)
+    for (const c of other.conflicts) if (!this.conflicts.some(x => x.coin === c.coin && x.second === c.second)) this.conflicts.push(c)
+    this.log.sort((a, b) => a.time - b.time)
+  }
   addCoins(file) {
     const beef = readBeef(file.beef)
     let found = 0
@@ -5204,6 +5318,7 @@ const requestText = (address, amount) => bsvPaymentUri(address, amount)
 
 return {
   words, newWords, normalise, fromWords, fromWif, keyFileText, keysFor, seal, unseal, Wallet, Store,
+  loadSecret, saveSecret, UNREADABLE, lockWif, unlockWif, isLocked, PASS_ROUNDS,
   readBeef, writeBeef, readBump, writeBump, bumpRoot, pathOnly, readHeader, hasWork, headerFromFields,
   writePayment, readPayment, checkPayment, checkFunding, FINAL, coinFileText, readCoinFile, fetchProof, relayBroadcast,
   addressHistory, fetchSpv, explorers,
@@ -5274,6 +5389,7 @@ function closeWallet() {
   open = null
   clearInterval(rechecking)
   rechecking = null
+  return dbPut('open', null)
 }
 
 function say(text, kind = '') {
@@ -5328,9 +5444,53 @@ async function dbPut(id, value) {
   return new Promise((res, rej) => { const t = d.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(value, id); t.oncomplete = () => res(); t.onerror = () => rej(t.error) })
 }
 
-async function saveWallet() {
-  if (!open) return
-  await dbPut(open.id, await P.seal(open.key, open.wallet.toJSON()))
+async function synced(fn = () => {}) {
+  const o = open
+  if (!o) return
+  const run = async () => {
+    const rec = await dbGet(o.id)
+    if (rec) o.wallet.merge(new P.Wallet(o.wallet.signer, await P.unseal(o.key, rec)))
+    const r = await fn(o.wallet)
+    await dbPut(o.id, await P.seal(o.key, o.wallet.toJSON()))
+    return r
+  }
+  return navigator.locks?.request ? navigator.locks.request(`prepsv ${o.id}`, run) : run()
+}
+const saveWallet = () => synced()
+
+async function keep(signer, pass) {
+  const address = signer.address()
+  const list = (await dbGet('kept')) ?? []
+  const had = list.find(k => k.address === address)
+  try {
+    if (pass) await P.saveSecret({ wif: await P.lockWif(signer.toWif(), pass), words: null }, `kept:${address}`)
+    else if (!had?.passphrase) await P.saveSecret({ wif: signer.toWif(), words: null }, `kept:${address}`)
+  } catch { return false }
+  await dbPut('kept', [...list.filter(k => k.address !== address), { address, passphrase: !!pass || !!had?.passphrase }])
+  await dbPut('open', address)
+  return true
+}
+
+async function openKept(address, pass = '') {
+  const s = await P.loadSecret(`kept:${address}`)
+  if (s === null) {
+    await dbPut('kept', ((await dbGet('kept')) ?? []).filter(k => k.address !== address))
+    throw new Error(`${address} is no longer kept on this device. Open it with its 12 words or its key.`)
+  }
+  if (s === P.UNREADABLE) throw new Error(`This browser can no longer read the kept copy of ${address}. Open it with its 12 words or its key.`)
+  const signer = P.fromWif(P.isLocked(s.wif) ? await P.unlockWif(s.wif, pass) : s.wif)
+  if (signer.address() !== address) throw new Error(`The key kept for ${address} is for another address.`)
+  await openWith(signer, { kept: true })
+}
+
+async function reopen() {
+  try {
+    const address = await dbGet('open')
+    if (!address) return
+    const k = ((await dbGet('kept')) ?? []).find(x => x.address === address)
+    if (k?.passphrase) await showOpen(address)
+    else await openKept(address)
+  } catch (e) { fail(e) }
 }
 
 function suggest(typed) {
@@ -5375,7 +5535,7 @@ function spreadPaste(prefix, after) {
 }
 
 const wordsFrom = prefix => Array.from({ length: 12 }, (_, i) => $(`${prefix}${i + 1}`).value)
-const clearWords = prefix => { for (let i = 1; i <= 12; i++) $(`${prefix}${i}`).value = '' }
+const clearWords = prefix => { for (let i = 1; i <= 12; i++) { const e = $(`${prefix}${i}`); if (e) e.value = '' } }
 
 let made = null
 
@@ -5423,7 +5583,7 @@ $('check-go').onclick = () => {
   $('pass-2').value = ''
 }
 
-$('pass-go').onclick = () => {
+$('pass-go').onclick = async () => {
   const a = $('pass-1').value, b = $('pass-2').value
   if (a !== b) { say('The two passphrases are not the same.', 'bad'); return }
   try {
@@ -5434,7 +5594,7 @@ $('pass-go').onclick = () => {
     $('pass-1').value = ''
     $('pass-2').value = ''
     const closed = !!open
-    closeWallet()
+    if (closed) await closeWallet()
     madeAddress = made.address
     show('made')
     $('made-address').textContent = made.address
@@ -5447,9 +5607,44 @@ $('pass-go').onclick = () => {
 $('made-save').onclick = () => download(`prepsv-address-${made.address.slice(0, 8)}.txt`, made.address + '\n', 'text/plain')
 $('made-done').onclick = () => { made = null; show('home') }
 
-$('go-open').onclick = () => { if (open) { showWallet(); return } show('open'); wordInputs($('open-words'), 'ow'); spreadPaste('ow', $('open-pass')); $('open-pass').value = ''; $('open-wif').value = '' }
+$('go-open').onclick = () => { if (open) showWallet(); else showOpen().catch(fail) }
 
-async function openWith(signer) {
+let keptPassFor = null
+async function showOpen(ask = null) {
+  show('open')
+  wordInputs($('open-words'), 'ow')
+  spreadPaste('ow', $('open-pass'))
+  $('open-pass').value = ''
+  $('open-wif').value = ''
+  const list = ((await dbGet('kept')) ?? []).slice().reverse()
+  $('kept').hidden = !list.length
+  $('kept-pass').hidden = true
+  $('kept-list').replaceChildren(...list.map(k => {
+    const b = document.createElement('button')
+    b.className = 'second'
+    b.dataset.address = k.address
+    const a = document.createElement('span')
+    a.className = 'mono'
+    a.textContent = k.address
+    b.append(a)
+    if (k.passphrase) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = 'passphrase'; b.append(t) }
+    b.onclick = () => k.passphrase ? askPass(k.address) : openKept(k.address).catch(fail)
+    return b
+  }))
+  if (ask) askPass(ask)
+}
+function askPass(address) {
+  keptPassFor = address
+  for (const b of $('kept-list').children) b.classList.toggle('chosen', b.dataset.address === address)
+  $('kept-pass-address').textContent = address
+  $('kept-pass').hidden = false
+  $('kept-pass-input').value = ''
+  $('kept-pass-input').focus()
+}
+$('kept-pass-go').onclick = () => openKept(keptPassFor, $('kept-pass-input').value).catch(fail)
+$('kept-pass-input').onkeydown = e => { if (e.key === 'Enter') $('kept-pass-go').click() }
+
+async function openWith(signer, { pass = '', kept = false } = {}) {
   const { id, key } = await P.keysFor(signer)
   const rec = await dbGet(id)
   const state = rec ? await P.unseal(key, rec) : {}
@@ -5458,9 +5653,12 @@ async function openWith(signer) {
   clearWords('ow')
   $('open-pass').value = ''
   $('open-wif').value = ''
+  $('kept-pass-input').value = ''
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {})
   await saveWallet()
+  const held = kept ? (await dbPut('open', signer.address()), true) : await keep(signer, pass)
   showWallet()
+  if (!held) say('This browser did not keep the wallet: it opens again only with its 12 words or its key.', 'bad')
   checkNetwork()
   clearInterval(rechecking)
   rechecking = setInterval(checkNetwork, CHECK_MS)
@@ -5470,7 +5668,8 @@ $('open-go').onclick = async () => {
   try {
     const wif = $('open-wif').value.trim()
     if (wif && (wordsFrom('ow').some(w => w.trim()) || $('open-pass').value)) throw new Error('Use the words (and passphrase) or the key, not both.')
-    await openWith(wif ? P.fromWif(wif) : P.fromWords(wordsFrom('ow').join(' '), $('open-pass').value).signer)
+    const pass = wif ? '' : $('open-pass').value
+    await openWith(wif ? P.fromWif(wif) : P.fromWords(wordsFrom('ow').join(' '), pass).signer, { pass })
   } catch (e) { fail(e) }
 }
 
@@ -5524,15 +5723,23 @@ function drawWallet() {
   $('w-disputed').textContent = w.conflicts.length ? `${w.conflicts.length} coin${w.conflicts.length > 1 ? 's were' : ' was'} paid to you twice. See History.` : ''
 }
 
-$('w-close').onclick = () => { closeWallet(); show('home'); say('Wallet closed. Its words are gone from this page.', 'ok') }
+$('w-close').onclick = async () => {
+  const closing = closeWallet()
+  show('home')
+  say('Wallet closed. It is kept on this device: OPEN EMERGENCY WALLET lists it.', 'ok')
+  await closing
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && open) synced().then(() => { if (open && !$('wallet').hidden) drawWallet() }, () => {})
+})
 $('w-show-address').onclick = () => { show('address'); $('a-address').textContent = open.wallet.address; qrInto($('a-qr'), open.wallet.address) }
 
 $('w-add-coins').onclick = async () => {
   const f = await pickFile()
   if (!f) return
   try {
-    const got = open.wallet.addCoins(P.readCoinFile(f.bytes))
-    await saveWallet()
+    const coins = P.readCoinFile(f.bytes)
+    const got = await synced(w => w.addCoins(coins))
     showWallet()
     say(`Added ${amountText(got)} from ${f.name}.`, 'ok')
   } catch (e) { fail(e) }
@@ -5553,8 +5760,7 @@ $('ask-go').onclick = () => {
 
 $('ask-scan').onclick = () => scan('payment', async bytes => {
   try {
-    const r = open.wallet.receive(bytes, asked)
-    await saveWallet()
+    const r = await synced(w => w.receive(bytes, asked))
     show('result')
     if (r.already) { $('result-text').textContent = 'You already have this payment.'; return }
     $('result-text').textContent = r.conflicts.length
@@ -5578,8 +5784,7 @@ $('w-pay').onclick = () => scan('request', text => {
 $('pay-go').onclick = async () => {
   try {
     const amount = paying.amount || Number($('pay-amount').value.replace(/[,\s]/g, ''))
-    const r = open.wallet.pay(paying.address, amount)
-    await saveWallet()
+    const r = await synced(w => w.pay(paying.address, amount))
     showFrames(r.payment, `Paying ${amountText(amount)}, fee ${fmt(r.fee)} sats. Hold this screen to their camera until they see ✓ Paid.`)
   } catch (e) { fail(e) }
 }
@@ -5672,6 +5877,7 @@ $('w-backup').onclick = () => saveBackup()
 $('make-backup').onclick = () => saveBackup()
 async function saveBackup() {
   if (!open) return
+  await synced()
   const rec = await P.seal(open.key, open.wallet.toJSON())
   download(`prepsv-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ prepsv: 'backup', v: 1, id: open.id, ...rec }) + '\n', 'application/json')
   say('Backup saved. Only the open wallet\'s 12 words (and passphrase) can open it.', 'ok')
@@ -5686,16 +5892,7 @@ $('w-restore').onclick = async () => {
     if (j.id !== open.id) throw new Error('that backup belongs to a different wallet')
     const state = await P.unseal(open.key, j)
     const old = new P.Wallet(open.wallet.signer, state)
-    const w = open.wallet
-    for (const [id, e] of old.store.txs) w.store.add(e.raw, e.bump)
-    for (const h of old.store.headers.values()) w.store.addHeader(h)
-    const known = new Set(w.log.map(e => e.txid + e.dir))
-    for (const e of old.log) if (!known.has(e.txid + e.dir)) w.log.push(e)
-    for (const id of old.settled) w.settled.add(id)
-    for (const id of old.disputed) w.disputed.add(id)
-    for (const c of old.conflicts) if (!w.conflicts.some(x => x.coin === c.coin && x.second === c.second)) w.conflicts.push(c)
-    w.log.sort((a, b) => a.time - b.time)
-    await saveWallet()
+    await synced(w => w.merge(old))
     showWallet()
     say('Backup restored.', 'ok')
   } catch (e) { fail(e) }
@@ -5880,6 +6077,7 @@ function stopCamera() {
 {
   $('version').textContent = `v${VERSION}`
   show('home')
+  reopen()
 }
 </script>
 </body>

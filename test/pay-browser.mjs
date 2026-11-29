@@ -12,6 +12,8 @@
  *   check a copy of the file · the way back to the main menu · a Firefox phone is paid by the Chromium one and pays it back ·
  *   a phone with no camera · Stop goes back to where the scan began · a wallet checks the network as it opens ·
  *   the passphrase stands out and can be shown · the active wallet is named on every screen ·
+ *   a wallet kept on the device: back after its browser is killed, in a second tab (never paying a coin twice), closed
+ *   and opened again from the list, kept under its passphrase ·
  *   no script, policy or page errors
  *
  *   node test/pay-browser.mjs        (CHROMIUM=…, FIREFOX=… to choose the browsers)
@@ -76,8 +78,8 @@ function network(c, p) {
   return reply(a.code, a.body)
 }
 
-async function phone(name, { camera = true } = {}) {
-  const c = await chromium(name)
+async function phone(name, { camera = true, profile = null } = {}) {
+  const c = await chromium(name, { profile })
   c.downloads = await mkdtemp(join(tmpdir(), `prepsv-dl-${name}-`))
   await c.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: c.downloads })
   if (camera) await c.send('Page.addScriptToEvaluateOnNewDocument', { source: CAMERA })
@@ -88,7 +90,7 @@ async function phone(name, { camera = true } = {}) {
   await c.send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] })
   c.on('Fetch.requestPaused', p => network(c, p))
   await c.send('Page.navigate', { url: PAGE })
-  await c.until("(document.getElementById('version')?.textContent ?? '') !== '' && !document.getElementById('home').hidden", 15000, 'the home screen')
+  await c.until("(document.getElementById('version')?.textContent ?? '') !== '' && ['home', 'wallet', 'open'].some(id => !document.getElementById(id).hidden)", 15000, 'the first screen')
   return c
 }
 
@@ -439,6 +441,76 @@ try {
     "a second wallet made: its address is filled in, and the first wallet's payments are not shown under it")
   await put(A, 'cf-address', a.address)
   ok(await drawn(A, 'cf-result') && /Received 100,000 sats/.test(await text(A, 'cf-list')), "typing the first wallet's address shows its payments again")
+
+  console.log('14 · a wallet kept on the device')
+  const keptList = c => c.ev("[...document.querySelectorAll('#kept-list button')].map(b => b.textContent)")
+  const stored = (c, address) => c.ev(`PrepSV.loadSecret('kept:${address}').then(s => s?.wif ?? null)`)
+  const closeIt = async c => { await click(c, 'w-close'); await c.until("open === null && !document.getElementById('home').hidden", 10000, 'the wallet closed') }
+  const reload = async c => { await c.send('Page.reload'); await c.until("(document.getElementById('version')?.textContent ?? '') !== ''", 15000, 'the page again'); await sleep(800) }
+  await click(C, 'to-menu'); await click(C, 'go-open')
+  await C.until("document.querySelectorAll('#kept-list button').length > 0", 10000, 'the wallets kept')
+  ok((await keptList(C)).some(t => t.startsWith(nc.address)), 'a wallet closed by making a new one is kept on this device: Open lists it')
+  let D = await phone('D')
+  phones.push(D)
+  D.offline = true
+  const d = await makeWallet(D)
+  await openWallet(D, d.words)
+  await pay(B, D, 2000)
+  ok(await balance(D) === 2000, 'a new user with no connection makes a wallet, opens it, and is paid 2,000 sats by QR')
+  const profile = D.profile
+  await D.close({ keep: true, hard: true })
+  phones.splice(phones.indexOf(D), 1)
+  D = await phone('D', { profile })
+  phones.push(D)
+  D.offline = true
+  await waitShown(D, 'wallet')
+  ok(await bar(D) === `Wallet ${d.address}` && await balance(D) === 2000, 'the browser killed, as a phone switched off, and started again: PrepSV opens straight to the wallet, holding the payment, with no words typed')
+  await click(D, 'w-history')
+  ok(/Received 2,000 sats/.test(await text(D, 'history-list')), 'History still lists the payment received')
+  await click(D, 'to-wallet')
+  const T = await D.tab()
+  await T.go(PAGE)
+  await T.until("!document.getElementById('wallet').hidden", 15000, 'the wallet in a second tab')
+  ok(await T.ev("document.getElementById('active-address').textContent") === d.address && (await T.ev("document.getElementById('w-balance').textContent")).startsWith('2,000 sats'),
+    'the same file opened in a second tab opens the wallet there too, ready to use')
+  await T.ev(`synced(w => w.pay(${q(a.address)}, 500)).then(() => true)`)
+  await D.ev(`synced(w => w.pay(${q(a.address)}, 500)).then(() => true)`)
+  const spends = await D.ev("(w => w.log.filter(e => e.dir === 'out').map(e => P.Tx.parse(w.store.txs.get(e.txid).raw).inputs.map(i => P.toHex(i.txid) + ':' + i.vout)))(open.wallet)")
+  ok(spends.length === 2 && !spends[1].some(x => spends[0].includes(x)), "two tabs paying offline never pay the same coin: the second pays from the first's change")
+  ok(await T.ev('synced().then(() => open.wallet.balance())') === await D.ev('open.wallet.balance()'), 'both tabs then hold the same balance')
+  T.close()
+  await closeIt(D)
+  await reload(D)
+  ok(await shown(D, 'home') && !(await drawn(D, 'active')), 'a closed wallet does not open by itself')
+  await click(D, 'go-open')
+  await D.until("document.querySelectorAll('#kept-list button').length > 0", 10000, 'the wallets kept')
+  ok((await keptList(D)).some(t => t === d.address), 'Open lists it among the wallets kept on this device')
+  await D.ev("document.querySelector('#kept-list button').click(), true")
+  await waitShown(D, 'wallet')
+  ok(await bar(D) === `Wallet ${d.address}` && await balance(D) < 2000 - 1000, 'one tap opens it again, without the words')
+  await closeIt(D)
+  const PASS = 'Prep 2026', pw = P.fromWords(d.words.join(' '), PASS).signer
+  await click(D, 'go-open')
+  for (let i = 0; i < 12; i++) await put(D, `ow${i + 1}`, d.words[i])
+  await put(D, 'open-pass', PASS); await click(D, 'open-go')
+  await D.until(`document.getElementById('active-address').textContent === ${q(pw.address())}`, 15000, 'the wallet with a passphrase')
+  const sealed = await stored(D, pw.address())
+  ok(P.isLocked(sealed) && !sealed.includes(pw.toWif()) && await P.unlockWif(sealed, PASS) === pw.toWif(),
+    'a wallet opened with a passphrase is kept under it: the key stored on the device cannot be read without the passphrase')
+  await reload(D)
+  ok(await shown(D, 'open') && await drawn(D, 'kept-pass') && await text(D, 'kept-pass-address') === pw.address() && await D.ev('open === null'),
+    'reopened, it asks for the passphrase, not the 12 words')
+  await put(D, 'kept-pass-input', 'prep 2026'); await click(D, 'kept-pass-go')
+  await D.until("/not this wallet's passphrase/.test(document.getElementById('msg').textContent)", 15000, 'the refusal')
+  ok(await D.ev('open === null'), 'a wrong passphrase is refused, and says so')
+  await put(D, 'kept-pass-input', PASS); await click(D, 'kept-pass-go')
+  await waitShown(D, 'wallet')
+  ok(await bar(D) === `Wallet ${pw.address()}`, 'the passphrase opens it')
+  await click(D, 'w-save-key')
+  const keyFileD = await newest(D, 'prepsv-key-')
+  await closeIt(D); await click(D, 'go-open'); D.pick(keyFileD); await click(D, 'open-key-file')
+  await D.until(`document.getElementById('active-address').textContent === ${q(pw.address())} && !document.getElementById('wallet').hidden`, 15000, 'the wallet from its key file')
+  ok(P.isLocked(await stored(D, pw.address())), 'opened from its key file, it stays kept under its passphrase')
 
   const noNetwork = /net::ERR_INTERNET_DISCONNECTED|CORS request did not succeed\)\. Status code: \(null\)/
   for (const c of phones) {
