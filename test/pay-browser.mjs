@@ -840,7 +840,7 @@ try {
   const after = 'accepted by the network. Its proof follows once it is in a block, usually within about 10 minutes.'
   const earlier = settledF.filter(t => t.includes(after) && !t.startsWith(`✓ ${toF.slice(0, 12)}`))
   ok(settledF.includes(`✓ ${toF.slice(0, 12)}… ${after} PrepSV fetches it by itself while the wallet is open.`) && earlier.length > 0 &&
-    earlier.every(t => t.endsWith(`${after} The next Settle fetches it.`)) && !settledF.some(t => /not in a block yet/.test(t)),
+    earlier.every(t => t.endsWith(`${after} The next online settlement fetches it.`)) && !settledF.some(t => /not in a block yet/.test(t)),
     `Settle, before a block: the payment to F is accepted, its proof fetched by itself; an earlier one its coins came through, by the next Settle (${earlier.length})`)
   holdBlocks = false
   mine(relayed.map(r => P.fromHex(r)).filter(r => !chain.has(P.idOf(r))), ++nextHeight)

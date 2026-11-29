@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SfoWD0T+2bAo4XWTvJYkLrQbNXYff9gKm+yuLqAXRoE=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-MZTPrFbuYN9NWgVx5+Nx2U/oSXHbmqLYQJV6j7jAfYU='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SfoWD0T+2bAo4XWTvJYkLrQbNXYff9gKm+yuLqAXRoE=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-Ek1tPxVIiH4IPyNKURfCOfYXo7YAecZNgRnRyifkLRo='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -6015,7 +6015,7 @@ $('w-settle').onclick = async () => {
     try {
       const p = await P.fetchProof(id)
       if (!p.bump) { line(`✓ ${id.slice(0, 12)}… accepted by the network. Its proof follows once it is in a block, usually within about 10 minutes. ` +
-        (w.netOf(id) ? 'PrepSV fetches it by itself while the wallet is open.' : 'The next Settle fetches it.')); continue }
+        (w.netOf(id) ? 'PrepSV fetches it by itself while the wallet is open.' : 'The next online settlement fetches it.')); continue }
       w.store.add(w.store.txs.get(id).raw, p.bump)
       w.store.addHeader(p.header)
       line(`✓ ${id.slice(0, 12)}… is in block ${fmt(p.bump.blockHeight)}.`)
