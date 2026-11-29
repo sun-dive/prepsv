@@ -90,8 +90,9 @@ const RECORDER = `(() => {
 
 const { chain, pool, opts, mine, woc } = fakeChain(P)
 const relayed = []
-let nextHeight = 1000
+let nextHeight = 1000, holdBlocks = false
 opts.onBeef = id => {
+  if (holdBlocks) return
   const waiting = relayed.map(r => P.fromHex(r)).filter(r => !chain.has(P.idOf(r)))
   if (waiting.length && relayed.some(r => P.idOf(P.fromHex(r)) === id)) mine(waiting, ++nextHeight)
 }
@@ -829,6 +830,27 @@ try {
   await put(F, 'kept-pass-input', passF); await click(F, 'kept-pass-go')
   await waitShown(F, 'wallet')
   ok(await balance(F) === 1000, 'opened again from the list, it holds the 1,000 sats')
+  F.offline = false
+  holdBlocks = true
+  const toF = await F.ev("open.wallet.log.filter(l => l.dir === 'in').at(-1).txid")
+  await click(F, 'w-settle')
+  await F.until("/Done\\./.test(document.getElementById('settle-log').textContent)", 30000, 'settling')
+  const settledF = await F.ev("[...document.querySelectorAll('#settle-log li')].map(li => li.textContent)")
+  const after = 'accepted by the network. Its proof follows once it is in a block, usually within about 10 minutes.'
+  const earlier = settledF.filter(t => t.includes(after) && !t.startsWith(`✓ ${toF.slice(0, 12)}`))
+  ok(settledF.includes(`✓ ${toF.slice(0, 12)}… ${after} PrepSV fetches it by itself while the wallet is open.`) && earlier.length > 0 &&
+    earlier.every(t => t.endsWith(`${after} The next Settle fetches it.`)) && !settledF.some(t => /not in a block yet/.test(t)),
+    `Settle, before a block: the payment to F is accepted, its proof fetched by itself; an earlier one its coins came through, by the next Settle (${earlier.length})`)
+  holdBlocks = false
+  mine(relayed.map(r => P.fromHex(r)).filter(r => !chain.has(P.idOf(r))), ++nextHeight)
+  await F.ev('(checking ?? Promise.resolve()).then(() => checkNetwork()).then(() => true)')
+  ok(await F.ev(`!!open.wallet.store.txs.get(${q(toF)}).bump && rechecking !== null`) && await F.ev('open.wallet.unproven().length') === earlier.length,
+    "once it is in a block, the open wallet's own network check fetches its proof; the earlier ones wait for Settle")
+  await click(F, 'w-settle')
+  await F.until("/Done\\./.test(document.getElementById('settle-log').textContent)", 30000, 'settling')
+  ok(await F.ev('open.wallet.unproven().length') === 0 && (await text(F, 'settle-log')).includes(`is in block ${(nextHeight).toLocaleString('en-US')}`), 'the next Settle fetches them')
+  F.offline = true
+  await click(F, 'to-wallet')
   await closeIt(F); await click(F, 'go-open')
   await F.until("document.querySelectorAll('#kept-list button').length > 0", 10000, 'the wallet kept')
   await click(F, 'open-make-2')

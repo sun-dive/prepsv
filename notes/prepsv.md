@@ -93,6 +93,9 @@ Every page opened from a file shares one storage: another HTML file opened later
   It reads the address's history and takes each transaction it does not hold, with its parents back to ones in a
   block, as an SPV wallet does: it counts at once, before it is in a block. The network has accepted it, so the
   payee's signature checks are not run on it; a payee runs them when it is paid on offline.
+- Settle says a payment not yet in a block is accepted, since the network served it. Its proof comes by this check if
+  it pays or spends the wallet's address, which is all the history holds; an earlier payment the coins came through
+  waits for the next Settle, and is not needed once the wallet's own payment is in a block.
 - A transaction it holds that is still not in a block is not fetched again until the history puts it in one; then its
   proof is added and it is counted once.
 - What it finds goes into History, as received or paid (a coin spent by another copy of the wallet), and is marked as
