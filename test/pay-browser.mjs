@@ -817,9 +817,9 @@ try {
   await waitShown(F, 'wallet')
   const fAddress = P.fromWords(fw.join(' '), passF).signer.address()
   const fSaid = await message(F)
-  ok(await bar(F) === `Wallet ${fAddress}` && await balance(F) === 0 && /^Your wallet is made and open, with a passphrase\./.test(fSaid) &&
+  ok(await bar(F) === `Wallet ${fAddress}` && await balance(F) === 0 && await text(F, 'w-unsettled') === '' && /^Your wallet is made and open, with a passphrase\./.test(fSaid) &&
     await F.ev("[...document.querySelectorAll('#check-words input, #make input')].every(i => i.value === '') && document.getElementById('made-words').textContent === ''"),
-    `made, it opens straight away as the wallet for its words and passphrase, with the words gone from the page: "${fSaid}"`)
+    `made, it opens straight away as the wallet for its words and passphrase, with nothing said about sending, and the words gone from the page: "${fSaid}"`)
   await pay(D, F, 1000)
   ok(await balance(F) === 1000, 'with no connection, the new wallet is paid 1,000 sats by QR at once')
   await closeIt(F); await click(F, 'go-open')
