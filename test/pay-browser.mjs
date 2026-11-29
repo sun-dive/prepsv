@@ -11,7 +11,7 @@
  *   pasted and from its key (WIF) ·
  *   check a copy of the file · the way back to the main menu · a Firefox phone is paid by the Chromium one and pays it back ·
  *   a phone with no camera · Stop goes back to where the scan began · a wallet checks the network as it opens ·
- *   the passphrase stands out and can be shown ·
+ *   the passphrase stands out and can be shown · the active wallet is named on every screen ·
  *   no script, policy or page errors
  *
  *   node test/pay-browser.mjs        (CHROMIUM=…, FIREFOX=… to choose the browsers)
@@ -118,8 +118,9 @@ async function makeWallet(c) {
   const address = await text(c, 'made-address')
   const left = await c.ev(`[...document.querySelectorAll('#check-words input')].map(i => i.value).join('') + document.getElementById('made-words').textContent`)
   ok(P.readRequest(address) && left === '', `${c.name}: the wallet is made, and its words are gone from the page`)
+  const said = await message(c)
   await click(c, 'made-done')
-  return { words, address }
+  return { words, address, said }
 }
 
 async function openWallet(c, words) {
@@ -167,7 +168,7 @@ async function pay(payer, payee, amount) {
   await waitShown(payee, 'result')
   const said = await text(payee, 'result-text')
   ok(said === `✓ Paid: ${amount.toLocaleString('en-US')} sats (${(amount / 1e8).toFixed(8).replace(/0+$/, '')} BSV).`, `${payee.name} reads the payment from ${parts.toLowerCase()} and says: ${said}`)
-  await click(payee, 'to-menu'); await click(payer, 'frames-done')
+  await click(payee, 'to-wallet'); await click(payer, 'frames-done')
 }
 
 const phones = []
@@ -187,7 +188,9 @@ try {
   const funding = new P.Tx(1, [{ txid: dsha(Buffer.from('outside')), vout: 0, script: new Uint8Array(0), sequence: 0xffffffff }],
     [{ value: 100000, script: P.scriptForAddress(a.address) }], 0).serialize()
   pool.set(P.idOf(funding), funding)
-  await click(A, 'go-coinfile'); await put(A, 'cf-address', a.address); await click(A, 'cf-go')
+  await click(A, 'go-coinfile')
+  ok(await A.ev("document.getElementById('cf-address').value") === a.address, 'the wallet just made is the active one: Make coins spendable offline is filled in with its address')
+  await click(A, 'cf-go')
   await A.until("/not in a block yet/.test(document.getElementById('cf-list').textContent)", 15000, 'the payment, not yet in a block')
   ok(/as soon as it is in a block/.test(await text(A, 'cf-note')) && !(await readdir(A.downloads)).some(n => n.startsWith('prepsv-coins-')),
     'a payment not yet in a block is shown, with nothing saved yet')
@@ -230,7 +233,7 @@ try {
   ok((log.match(/accepted by/g) ?? []).length === 2 && /is in block 1,001/.test(log), 'both payments sent and found in a block')
   const order = relayed.map(r => P.Tx.parse(P.fromHex(r)))
   ok(order.length === 2 && P.idOf(order[1].inputs[0].txid.slice().reverse().reverse()) !== null && order[1].inputs.some(i => Buffer.from(i.txid).reverse().toString('hex') === P.idOf(P.fromHex(relayed[0]))), 'the parent was sent before the payment that spends it')
-  await click(A, 'to-menu')
+  await click(A, 'to-wallet')
   ok(/Everything is sent/.test(await text(A, 'w-unsettled')), 'A has nothing left to send')
   await A.ev('checkWatch(), true')
   await A.until("/were spent/.test(document.getElementById('watching').textContent)", 15000, 'the spent coins')
@@ -301,7 +304,9 @@ try {
   ok(await shown(A, 'home') && await text(A, 'made-words') === '', 'leaving a wallet half made goes home, and its words are wiped from the page')
   await click(B, 'w-ask')
   await click(B, 'to-menu')
-  ok(await shown(B, 'wallet') && !(await drawn(B, 'to-menu')), 'with a wallet open, Return to main menu goes back to the wallet, where it is not drawn')
+  ok(await shown(B, 'home') && await B.ev('open !== null') && await drawn(B, 'to-wallet'), 'with a wallet open, Return to main menu goes to the main menu and the wallet stays open, with Return to wallet')
+  await click(B, 'to-wallet')
+  ok(await shown(B, 'wallet') && await drawn(B, 'to-menu') && !(await drawn(B, 'to-wallet')), 'Return to wallet goes back to it; the wallet shows Return to main menu')
   const exits = await B.ev(`[...document.querySelectorAll('main > section')].map(sec => sec.id + ':' + [...sec.querySelectorAll('button')].map(b => b.textContent).join('|'))`)
   ok(!exits.some(e => /(^|[:|])Back/.test(e)), `no screen keeps a Back button beside Return to main menu (${exits.filter(e => /Back/.test(e)).join('; ')})`)
 
@@ -340,7 +345,7 @@ try {
   await click(C, 'w-ask'); await put(C, 'ask-amount', '1000'); await click(C, 'ask-go'); await click(C, 'ask-scan')
   await said(C, /no camera/)
   ok(await shown(C, 'ask-2') && /cannot read their payment/.test(await message(C)), 'no camera: Scan their payment says so, and the request stays on screen')
-  await click(A, 'to-root'); await click(A, 'w-pay')
+  await click(A, 'to-wallet'); await click(A, 'w-pay')
   await waitShown(A, 'scan'); await click(A, 'scan-stop')
   ok(await shown(A, 'wallet'), 'Stop on a Pay scan goes back to the wallet')
   await click(A, 'w-close'); await click(A, 'go-setup'); await click(A, 'go-coinfile'); await put(A, 'cf-address', 'kept'); await click(A, 'cf-scan')
@@ -366,7 +371,7 @@ try {
   ok(await balance(B) === held + 7000 && /received 7,000 sats/.test(await text(B, 'w-net')), 'a payment not yet in a block counts as soon as the wallet opens online')
   await click(B, 'w-history')
   ok(/Received 7,000 sats/.test(await text(B, 'history-list')), 'History lists the payment found on the network')
-  await click(B, 'to-menu')
+  await click(B, 'to-wallet')
   mine([gift], ++nextHeight)
   await B.ev("dispatchEvent(new Event('online')), true")
   await net(B, /up to date/)
@@ -396,6 +401,37 @@ try {
   }
   await reveal(C, 'open-pass'); await click(C, 'to-root'); await click(C, 'go-open')
   ok(await kind(C, 'open-pass') === 'password', 'a passphrase left shown is covered again when the screen changes')
+
+  console.log('13 · the active wallet stays across screens')
+  const bar = c => c.ev("document.getElementById('active-kind').textContent + ' ' + document.getElementById('active-address').textContent")
+  ok(!(await drawn(C, 'active')), 'with no wallet open or made, no wallet is named')
+  await openWallet(C, nc.words)
+  ok(await drawn(C, 'active') && await bar(C) === `Wallet ${nc.address}` && !(await C.ev("!!document.getElementById('w-address')")),
+    'an open wallet is named by its address above the screen, and the wallet screen no longer repeats it at the bottom')
+  const every = await C.ev(`[...document.querySelectorAll('main > section')].map(s => { show(s.id); const a = document.getElementById('active'), b = document.getElementById('to-wallet')
+    return { id: s.id, named: a.getClientRects().length > 0 && document.getElementById('active-address').textContent === ${q(nc.address)}, back: b.getClientRects().length > 0 } })`)
+  await C.ev("showWallet(), true")
+  const unnamed = every.filter(s => !s.named).map(s => s.id)
+  const back = every.filter(s => s.back).map(s => s.id).join(' ')
+  ok(unnamed.length === 0, `every screen (${every.length}) names the open wallet's address${unnamed.length ? `: not ${unnamed.join(', ')}` : ''}`)
+  ok(back === 'home setup make open address ask result history settle coinfile check', `Return to wallet is drawn on every screen but the wallet and a payment or scan under way (${back})`)
+  await click(C, 'to-menu'); await click(C, 'go-open')
+  ok(await shown(C, 'wallet') && await bar(C) === `Wallet ${nc.address}`, 'OPEN EMERGENCY WALLET, with a wallet open, goes back to that wallet')
+  await click(C, 'to-menu'); await click(C, 'go-setup'); await click(C, 'go-coinfile')
+  ok(await C.ev("document.getElementById('cf-address').value") === nc.address, 'Make coins spendable offline is filled in with the open wallet\'s address')
+  await click(C, 'to-menu')
+  const fresh = await makeWallet(C)
+  ok(await C.ev('open === null && rechecking === null') && /The wallet that was open is closed/.test(fresh.said) && await bar(C) === `New wallet ${fresh.address}`,
+    'making a wallet makes it the active one: the open wallet is closed, and the new one is named')
+  await click(C, 'go-setup'); await click(C, 'go-coinfile')
+  ok(await shown(C, 'home') === false && await C.ev("document.getElementById('cf-address').value") === fresh.address && await bar(C) === `New wallet ${fresh.address}`,
+    'after Done, the new wallet stays named, and Make coins spendable offline is filled in with its address')
+  const other = await makeWallet(A)
+  await click(A, 'go-setup'); await click(A, 'go-coinfile')
+  ok(await A.ev("document.getElementById('cf-address').value") === other.address && !(await drawn(A, 'cf-result')),
+    "a second wallet made: its address is filled in, and the first wallet's payments are not shown under it")
+  await put(A, 'cf-address', a.address)
+  ok(await drawn(A, 'cf-result') && /Received 100,000 sats/.test(await text(A, 'cf-list')), "typing the first wallet's address shows its payments again")
 
   const noNetwork = /net::ERR_INTERNET_DISCONNECTED|CORS request did not succeed\)\. Status code: \(null\)/
   for (const c of phones) {

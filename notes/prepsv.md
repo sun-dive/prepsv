@@ -97,9 +97,15 @@ later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apar
   of every other screen. The coins file is saved by itself as soon as a payment is in a block, and again only if what it
   holds changes: another payment, a replaced block, or a coin spent. A spent coin is said in red, with the new file to
   put on the drive. **Save the coins file again** is there for a browser that refused the first save.
-- **Return to main menu** sits in the header beside PrepSV, on every screen but home, wallet, made, pay, frames and
-  scan. With a wallet open it goes to the wallet. `[hidden]` is `display: none !important`: without it, the page's
-  own `button { display: block }` draws a hidden button anyway.
+- **Return to main menu** sits in the header beside PrepSV, on every screen but home, made, pay, frames and scan. It
+  always goes to the main menu; an open wallet stays open. `[hidden]` is `display: none !important`: without it, the
+  page's own `button { display: block }` draws a hidden button anyway.
+- The active wallet is named by its address under the header, on every screen: the open wallet ("Wallet"), or else
+  the wallet last made in this page ("New wallet", its address only). With a wallet open, the bar has **Return to
+  wallet**, on every screen but the wallet itself and a payment or scan under way, and OPEN EMERGENCY WALLET goes back
+  to it. Opening a wallet replaces a made one; making a wallet closes an open one. Nothing of it outlives the page.
+- Make coins spendable offline is filled in with the active wallet's address, else the address being checked. The
+  payments found for one address are shown only while the box holds that address.
 - Every passphrase box has a Show button, and changing screen covers it again. The boxes turn off capitalising,
   correcting and spell-checking, since a phone that capitalises a shown passphrase makes a different wallet. On Open,
   the passphrase has its own bordered box under the words, saying what a missing one does.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xK6tmV6hTDLFmOI7bjFxxVv4XS95uYAFyvo7QqneN/E=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-yswK6Z9EOjX0OTISCxRJ72nWszCK0WPL20k55m5ToQU='; style-src 'sha256-YLfjmxNodOPUcmzK4JndCYYiY1TTpqEhqbOKz6Ed8tg='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xK6tmV6hTDLFmOI7bjFxxVv4XS95uYAFyvo7QqneN/E=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-0TTSGD3sdkk3IMeyHjfFrHumf3maRktjOy2F7SX2oS4='; style-src 'sha256-Mfbmv+4EM3LNYSqNDEhly62CKYJ+BUZjYe0kDCiPqZ0='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -14,6 +14,9 @@ body { margin: 0 auto; max-width: 34em; padding: 16px; background: var(--bg); co
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 12px }
 header button.small { margin: 0 }
 #version { margin-left: auto }
+#active { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 12px; margin: 0 0 12px; border: 2px solid var(--accent) }
+#active-address { font-size: 16px; font-weight: 600 }
+#active button { margin: 0 }
 .card.pass { border: 2px solid var(--accent) }
 .pass b { display: block; font-size: 19px; margin-bottom: 4px }
 .pass p { margin: 0 0 10px }
@@ -60,6 +63,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 </head>
 <body>
 <header><h1 id="to-root" role="button" tabindex="0" aria-label="Main menu">PrepSV</h1><button id="to-menu" class="second small" hidden>Return to main menu</button><span class="muted small" id="version"></span></header>
+<div id="active" class="card" hidden><div><div id="active-kind" class="muted small"></div><div id="active-address" class="mono"></div></div><button id="to-wallet" class="second small" hidden>Return to wallet</button></div>
 <div id="watching" class="msg small" hidden></div>
 <div id="msg" class="msg" hidden></div>
 <main>
@@ -157,7 +161,6 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <button id="w-backup" class="second">Save a backup</button>
   <button id="w-restore" class="second">Restore a backup</button>
   <button id="w-close" class="second">Close the wallet</button>
-  <p id="w-address" class="mono muted"></p>
 </section>
 
 <section id="address" hidden>
@@ -214,7 +217,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 <section id="coinfile" hidden>
   <h2>Make coins spendable offline</h2>
   <p>Give the cold wallet's address. PrepSV finds the payments to it and, as soon as one is in a block, saves the coins with their proofs to a file for the drive. It keeps checking while it is open, on any screen: every minute up to 6 confirmations, then every 3 minutes in case the coins are spent.</p>
-  <p><input id="cf-address" placeholder="The cold wallet's address" autocomplete="off" spellcheck="false"></p>
+  <p><input id="cf-address" class="mono" placeholder="The cold wallet's address" autocomplete="off" spellcheck="false"></p>
   <button id="cf-scan" class="second">Scan the address</button>
   <button id="cf-go">Check the funding</button>
   <div id="cf-result" class="card" hidden>
@@ -5233,7 +5236,8 @@ function show(id) {
   stopFrames()
   stopCamera()
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== id
-  $('to-menu').hidden = ['home', 'wallet', 'made', 'pay', 'frames', 'scan'].includes(id)
+  $('to-menu').hidden = ['home', 'made', 'pay', 'frames', 'scan'].includes(id)
+  drawActive(id)
   hidePasses()
   drawWatch()
   say('')
@@ -5244,7 +5248,24 @@ function toRoot() {
   made = null
   $('made-words').textContent = ''
   for (const input of document.querySelectorAll('#check-words input, #open-words input, #make input, #open input')) input.value = ''
-  open ? showWallet() : show('home')
+  show('home')
+}
+
+let madeAddress = null
+const activeAddress = () => open?.wallet.address ?? madeAddress
+
+function drawActive(id) {
+  const address = activeAddress()
+  $('active').hidden = !address
+  $('active-kind').textContent = open ? 'Wallet' : 'New wallet'
+  $('active-address').textContent = address ?? ''
+  $('to-wallet').hidden = !open || ['wallet', 'made', 'pay', 'frames', 'scan'].includes(id)
+}
+
+function closeWallet() {
+  open = null
+  clearInterval(rechecking)
+  rechecking = null
 }
 
 function say(text, kind = '') {
@@ -5403,23 +5424,28 @@ $('pass-go').onclick = () => {
     made.words = null
     $('pass-1').value = ''
     $('pass-2').value = ''
+    const closed = !!open
+    closeWallet()
+    madeAddress = made.address
     show('made')
     $('made-address').textContent = made.address
     qrInto($('made-qr'), made.address)
-    say(a ? 'Your wallet is made, with a passphrase. You need the words and the passphrase to open it.' : 'Your wallet is made.', 'ok')
+    say((a ? 'Your wallet is made, with a passphrase. You need the words and the passphrase to open it.' : 'Your wallet is made.') +
+      (closed ? ' The wallet that was open is closed.' : ''), 'ok')
   } catch (e) { fail(e) }
 }
 
 $('made-save').onclick = () => download(`prepsv-address-${made.address.slice(0, 8)}.txt`, made.address + '\n', 'text/plain')
 $('made-done').onclick = () => { made = null; show('home') }
 
-$('go-open').onclick = () => { show('open'); wordInputs($('open-words'), 'ow'); spreadPaste('ow', $('open-pass')); $('open-pass').value = ''; $('open-wif').value = '' }
+$('go-open').onclick = () => { if (open) { showWallet(); return } show('open'); wordInputs($('open-words'), 'ow'); spreadPaste('ow', $('open-pass')); $('open-pass').value = ''; $('open-wif').value = '' }
 
 async function openWith(signer) {
   const { id, key } = await P.keysFor(signer)
   const rec = await dbGet(id)
   const state = rec ? await P.unseal(key, rec) : {}
   open = { id, key, wallet: new P.Wallet(signer, state) }
+  madeAddress = null
   clearWords('ow')
   $('open-pass').value = ''
   $('open-wif').value = ''
@@ -5483,14 +5509,13 @@ function showWallet() {
 function drawWallet() {
   const w = open.wallet
   $('w-balance').textContent = amountText(w.balance())
-  $('w-address').textContent = w.address
   const u = w.unsettled().length
   $('w-unsettled').textContent = u ? `${u} payment${u > 1 ? 's' : ''} not yet sent to the network.` : 'Everything is sent to the network.'
   $('w-disputed').hidden = w.conflicts.length === 0
   $('w-disputed').textContent = w.conflicts.length ? `${w.conflicts.length} coin${w.conflicts.length > 1 ? 's were' : ' was'} paid to you twice. See History.` : ''
 }
 
-$('w-close').onclick = () => { open = null; clearInterval(rechecking); rechecking = null; show('home'); say('Wallet closed. Its words are gone from this page.', 'ok') }
+$('w-close').onclick = () => { closeWallet(); show('home'); say('Wallet closed. Its words are gone from this page.', 'ok') }
 $('w-show-address').onclick = () => { show('address'); $('a-address').textContent = open.wallet.address; qrInto($('a-qr'), open.wallet.address) }
 
 $('w-add-coins').onclick = async () => {
@@ -5665,10 +5690,12 @@ $('w-restore').onclick = async () => {
 }
 
 $('go-setup').onclick = () => show('setup')
-$('go-coinfile').onclick = () => { if (!watch) $('cf-address').value = ''; show('coinfile') }
+$('go-coinfile').onclick = () => { $('cf-address').value = activeAddress() ?? watch?.address ?? ''; show('coinfile') }
+$('cf-address').oninput = () => drawWatch()
 $('cf-scan').onclick = () => scan('request', text => {
   show('coinfile')
   $('cf-address').value = P.readRequest(text).address
+  drawWatch()
 }, 'This device has no camera: type or paste the address instead.')
 let watch = null
 $('cf-go').onclick = () => {
@@ -5719,7 +5746,7 @@ function drawWatch() {
     !all.length ? 'no payment yet' :
     !mined.length ? 'the payment is not in a block yet' :
     w.done ? `✓ saved, ${P.FINAL} confirmations` : `saved, ${least} of ${P.FINAL} confirmations`)
-  $('cf-result').hidden = !w.payments && !w.error
+  $('cf-result').hidden = (!w.payments && !w.error) || $('cf-address').value.trim() !== w.address
   $('cf-list').replaceChildren(...all.map(x => {
     const li = document.createElement('li')
     li.textContent = `${x.net < 0 ? 'Spent' : 'Received'} ${amountText(Math.abs(x.net))} · ` + (!x.height ? 'not in a block yet' :
@@ -5757,6 +5784,7 @@ const compare = () => {
 $('check-want').oninput = compare
 
 $('to-menu').onclick = toRoot
+$('to-wallet').onclick = () => { if (open) showWallet() }
 $('to-root').onclick = toRoot
 $('to-root').onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toRoot() } }
 
