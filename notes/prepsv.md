@@ -103,7 +103,8 @@ later reads PrepSV's (measured, desktop Chromium; Firefox keeps each file's apar
 - The active wallet is named by its address under the header, on every screen: the open wallet ("Wallet"), or else
   the wallet last made in this page ("New wallet", its address only). With a wallet open, the bar has **Return to
   wallet**, on every screen but the wallet itself and a payment or scan under way, and OPEN EMERGENCY WALLET goes back
-  to it. Opening a wallet replaces a made one; making a wallet closes an open one. Nothing of it outlives the page.
+  to it. Opening a wallet replaces a made one; making a wallet closes an open one, after a red box on Make a
+  new wallet says so and offers a backup. Nothing of it outlives the page.
 - Make coins spendable offline is filled in with the active wallet's address, else the address being checked. The
   payments found for one address are shown only while the box holds that address.
 - Every passphrase box has a Show button, and changing screen covers it again. The boxes turn off capitalising,

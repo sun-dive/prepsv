@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xK6tmV6hTDLFmOI7bjFxxVv4XS95uYAFyvo7QqneN/E=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-0TTSGD3sdkk3IMeyHjfFrHumf3maRktjOy2F7SX2oS4='; style-src 'sha256-Mfbmv+4EM3LNYSqNDEhly62CKYJ+BUZjYe0kDCiPqZ0='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-xK6tmV6hTDLFmOI7bjFxxVv4XS95uYAFyvo7QqneN/E=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-FB3a8KlPJK6a9ILezsT8/Yn17J/kVQ6V2G6g67vqJ1I='; style-src 'sha256-UA/Gb0XUclKtZjDKc9E6lhQjAyPMmbUAZMqBKWED9Nc='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -18,6 +18,9 @@ header button.small { margin: 0 }
 #active-address { font-size: 16px; font-weight: 600 }
 #active button { margin: 0 }
 .card.pass { border: 2px solid var(--accent) }
+.card.warn { border: 2px solid var(--bad) }
+.warn b { display: block; color: var(--bad); margin-bottom: 4px }
+.warn p { margin: 0 }
 .pass b { display: block; font-size: 19px; margin-bottom: 4px }
 .pass p { margin: 0 0 10px }
 .pass p:last-child { margin: 0 }
@@ -98,6 +101,11 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
   <h2>Make a new wallet</h2>
   <p id="make-online" class="bad">This device seems to be online. For a cold wallet, turn on flight mode first.</p>
   <div id="make-1">
+    <div id="make-open" class="card warn" hidden>
+      <b>A wallet is open</b>
+      <p class="small">Making a new wallet closes the wallet that is open now. Back it up first: save a backup of it, and keep its 12 words.</p>
+      <button id="make-backup" class="second">Save a backup of the open wallet</button>
+    </div>
     <p>You will get 12 words. Write them on paper, in order. Anyone with the words can spend the coins, and nobody can recover the coins without them.</p>
     <button id="make-words">Show my 12 words</button>
   </div>
@@ -5374,6 +5382,7 @@ let made = null
 $('go-make').onclick = () => {
   show('make')
   $('make-online').hidden = !navigator.onLine
+  $('make-open').hidden = !open
   for (const id of ['make-1', 'make-2', 'make-3', 'make-4']) $(id).hidden = id !== 'make-1'
 }
 
@@ -5659,10 +5668,13 @@ $('w-settle').onclick = async () => {
   line('Done.')
 }
 
-$('w-backup').onclick = async () => {
+$('w-backup').onclick = () => saveBackup()
+$('make-backup').onclick = () => saveBackup()
+async function saveBackup() {
+  if (!open) return
   const rec = await P.seal(open.key, open.wallet.toJSON())
   download(`prepsv-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ prepsv: 'backup', v: 1, id: open.id, ...rec }) + '\n', 'application/json')
-  say('Backup saved. Only these 12 words (and passphrase) can open it.', 'ok')
+  say('Backup saved. Only the open wallet\'s 12 words (and passphrase) can open it.', 'ok')
 }
 
 $('w-restore').onclick = async () => {

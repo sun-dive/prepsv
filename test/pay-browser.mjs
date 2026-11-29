@@ -419,10 +419,17 @@ try {
   ok(await shown(C, 'wallet') && await bar(C) === `Wallet ${nc.address}`, 'OPEN EMERGENCY WALLET, with a wallet open, goes back to that wallet')
   await click(C, 'to-menu'); await click(C, 'go-setup'); await click(C, 'go-coinfile')
   ok(await C.ev("document.getElementById('cf-address').value") === nc.address, 'Make coins spendable offline is filled in with the open wallet\'s address')
+  await click(C, 'to-menu'); await click(C, 'go-setup'); await click(C, 'go-make')
+  ok(await drawn(C, 'make-open') && /closes the wallet that is open/.test(await text(C, 'make-open')), 'Make a new wallet, with a wallet open, warns that it will be closed and to back it up first')
+  await click(C, 'make-backup')
+  await C.until("/^Backup saved/.test(document.getElementById('msg').textContent)", 10000, 'the backup')
+  ok(JSON.parse(await readFile(await newest(C, 'prepsv-backup-'), 'utf8')).prepsv === 'backup', 'the warning saves a backup of the open wallet')
   await click(C, 'to-menu')
   const fresh = await makeWallet(C)
   ok(await C.ev('open === null && rechecking === null') && /The wallet that was open is closed/.test(fresh.said) && await bar(C) === `New wallet ${fresh.address}`,
     'making a wallet makes it the active one: the open wallet is closed, and the new one is named')
+  await click(C, 'go-setup'); await click(C, 'go-make')
+  ok(!(await drawn(C, 'make-open')), 'with no wallet open, there is no warning')
   await click(C, 'go-setup'); await click(C, 'go-coinfile')
   ok(await shown(C, 'home') === false && await C.ev("document.getElementById('cf-address').value") === fresh.address && await bar(C) === `New wallet ${fresh.address}`,
     'after Done, the new wallet stays named, and Make coins spendable offline is filled in with its address')
