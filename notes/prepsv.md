@@ -59,8 +59,9 @@ The payee holds nothing in advance, so everything comes from the payment:
   carries, signed `SIGHASH_ALL | FORKID` by the key that coin pays, and checked with `Signer.verifyInput`; it pays
   out no more than it takes in;
 - the subject pays this wallet's address at least the amount asked;
-- no coin it spends is spent by a different transaction this wallet already holds. A coin paid twice is kept as
-  evidence, its later payment marked disputed and not counted.
+- no coin it spends is spent by a different transaction this wallet already holds, in a block or not. A payment that
+  fails this is refused and nothing from it is kept: it is most likely a payer's out-of-date copy, and the message says
+  so and asks them to try again. Wallets that kept such a payment as evidence before this rule still show it.
 
 What no offline check can show: that a coin was not also paid to someone else, or that a proof's block is in the
 longest chain. Settling, once online, finds both.
@@ -137,8 +138,11 @@ Every page opened from a file shares one storage: another HTML file opened later
   coin. One in a block wins; else the only one the network accepted (Settle, or found by the network check); the rest,
   and everything built on them, did not go through: not counted, not sent again, not asked for a proof, and said in red
   on the wallet and in History. While none has won, the balance counts the choice that leaves the least, Settle sends
-  them all and the network takes one, and the wallet says in red that the same coins were paid twice. Payments disputed
-  as paid twice *to* this wallet keep their own rule, above.
+  them all and the network takes one, and the wallet says in red that the same coins were paid twice. Paying on from
+  either side stays possible: payments go back and forth between wallets for as long as it takes to settle.
+- **They did not receive it.** A payment made here, not sent to the network and not paid on from, can be cancelled from
+  under its moving codes or in History, after a screen that asks first. A cancelled payment and anything built on it
+  count for nothing and are never sent, so its coins count again; if the network shows it after all, it counts again.
 - Make coins spendable offline is filled in with the active wallet's address, else the address being checked. The
   payments found for one address are shown only while the box holds that address.
 - Making a wallet, the passphrase sits in a highlighted box, strongly advised; it stays optional.

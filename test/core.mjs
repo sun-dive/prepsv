@@ -224,9 +224,26 @@ throws(() => P.checkPayment(variant(v => { v.subject = rand(32); return v })), /
   const A2 = new P.Wallet(A.signer, before)
   const twice = A2.pay(B.address, 31000)
   ok(twice.id !== p1.id, 'a copy of the payer pays the same coin again, differently')
-  const r = B.receive(twice.payment, 31000)
-  ok(r.conflicts.length === 1 && B.disputed.has(twice.id), 'a coin paid to the payee twice is caught, with both signed payments kept')
-  ok(B.balance() === 30000 - 10000 - p2.fee, 'the second payment of that coin is not counted')
+  const held = B.balance(), kept = B.store.txs.size
+  throws(() => B.receive(twice.payment, 31000), /^Not received\. This payment uses coins that already paid you before/, 'a coin already paid to the payee is refused, with a friendly reason')
+  ok(B.balance() === held && B.store.txs.size === kept && !B.store.txs.has(twice.id) && B.balance() === 30000 - 10000 - p2.fee, 'nothing from the refused payment is kept')
+  const B2 = new P.Wallet(B.signer, JSON.parse(JSON.stringify(B)))
+  B2.store.txs.get(p1.id).bump = { blockHeight: 1 }
+  throws(() => B2.receive(twice.payment, 31000), /^Not received/, 'refused just the same when the earlier payment is already in a block')
+  const was = A2.balance()
+  ok(A2.cancellable(twice.id), 'the payer can cancel a payment the payee refused')
+  A2.cancel(twice.id)
+  ok(A2.balance() === was + 31000 + twice.fee && !A2.unsettled().includes(twice.id) && !A2.unproven().includes(twice.id),
+    'cancelled: its coins count again, and it is never sent nor asked for a proof')
+  throws(() => A2.cancel(twice.id), /cannot be cancelled/, 'a payment is cancelled once')
+  const A3 = new P.Wallet(A.signer)
+  A3.merge(A2)
+  ok(A3.cancelled.has(twice.id) && A3.balance() === A2.balance(), 'the cancel travels in a backup')
+  const A4 = new P.Wallet(A.signer, JSON.parse(JSON.stringify(A)))
+  A4.pay(C.address, 1000)
+  ok(!A4.cancellable(p1.id) && !B.cancellable(p1.id), 'a payment paid on from, or one received, cannot be cancelled')
+  A2.settled.add(twice.id)
+  ok(A2.balance() === was && !A2.cancellable(twice.id), 'if the network has it after all, the cancelled payment counts again')
 }
 
 console.log('── 5 · requests and amounts ──')

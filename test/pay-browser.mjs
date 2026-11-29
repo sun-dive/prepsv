@@ -17,7 +17,8 @@
  *   a browser that refuses the page a camera: the camera app films the moving codes and the request, and PrepSV reads
  *   the films, keeping what a short one held · a backup asked for after each payment, loaded as coins in another
  *   browser, and an older one called out · the same coins paid in two browsers: the smaller balance counted until the
- *   network takes one, then the other said not to have gone through ·
+ *   network takes one, then the other said not to have gone through · coins already paid to a payee refused by it, and
+ *   the payer cancelling that payment ·
  *   no script, policy or page errors
  *
  *   node test/pay-browser.mjs        (CHROMIUM=…, FIREFOX=… to choose the browsers)
@@ -207,7 +208,7 @@ async function scanInto(c, screen) {
     if (svg) await c.ev(`__feed(${q(svg)})`)
     await sleep(120)
   }
-  throw new Error(`${c.name}: the scan did not finish`)
+  throw new Error(`${c.name}: the scan did not finish (read ${await c.ev("document.getElementById('scan-progress').value")}, said: ${await text(c, 'msg')})`)
 }
 
 async function pay(payer, payee, amount, { typed = false } = {}) {
@@ -513,7 +514,7 @@ try {
   const unnamed = every.filter(s => !s.named).map(s => s.id)
   const back = every.filter(s => s.back).map(s => s.id).join(' ')
   ok(unnamed.length === 0, `every screen (${every.length}) names the open wallet's address${unnamed.length ? `: not ${unnamed.join(', ')}` : ''}`)
-  ok(back === 'home setup make open address ask result history settle coinfile check', `Wallet Menu is drawn on every screen but the wallet and a payment or scan under way (${back})`)
+  ok(back === 'home setup make open address ask cancel result history settle coinfile check', `Wallet Menu is drawn on every screen but the wallet and a payment or scan under way (${back})`)
   await click(C, 'to-menu'); await click(C, 'go-open')
   ok(await shown(C, 'wallet') && await bar(C) === `Wallet ${nc.address}`, 'OPEN EMERGENCY WALLET, with a wallet open, goes back to that wallet')
   await click(C, 'to-menu'); await click(C, 'go-setup'); await click(C, 'go-coinfile')
@@ -575,7 +576,7 @@ try {
   const spends = await D.ev("(w => w.log.filter(e => e.dir === 'out').map(e => P.Tx.parse(w.store.txs.get(e.txid).raw).inputs.map(i => P.toHex(i.txid) + ':' + i.vout)))(open.wallet)")
   ok(spends.length === 2 && !spends[1].some(x => spends[0].includes(x)), "two tabs paying offline never pay the same coin: the second pays from the first's change")
   ok(await T.ev('synced().then(() => open.wallet.balance())') === await D.ev('open.wallet.balance()'), 'both tabs then hold the same balance')
-  T.close()
+  await T.close()
   await closeIt(D)
   await reload(D)
   ok(await shown(D, 'home') && !(await drawn(D, 'active')), 'a closed wallet does not open by itself')
@@ -752,6 +753,43 @@ try {
     'B, checking the network, learns its own payment did not go through, and holds what E holds')
 
   const noNetwork = /net::ERR_INTERNET_DISCONNECTED|CORS request did not succeed\)\. Status code: \(null\)/
+  console.log('18 · coins already paid to this wallet are refused; the payer cancels')
+  E.offline = true
+  const allB = await balance(B)
+  await click(B, 'to-wallet'); await click(E, 'to-wallet')
+  ok(await balance(E) === allB, `B and E hold the same wallet again, with ${allB} sats`)
+  await pay(B, D, allB - 2000)
+  const heldD = await balance(D)
+  await click(D, 'w-ask'); await put(D, 'ask-amount', String(allB - 3000)); await click(D, 'ask-go'); await waitShown(D, 'ask-2')
+  await click(E, 'w-pay'); await put(E, 'pay-address', pw.address()); await put(E, 'pay-amount', String(allB - 3000)); await click(E, 'pay-go')
+  await waitShown(E, 'frames')
+  await click(D, 'ask-scan')
+  await scanInto(D, () => E.ev("document.getElementById('frames-qr').innerHTML"))
+  await D.until("/^Not received/.test(document.getElementById('msg').textContent)", 15000, 'the refusal')
+  const refusedSaid = await message(D)
+  ok(/^Not received\. This payment uses coins that already paid you before.*try again\.$/.test(refusedSaid) && await shown(D, 'ask-2') && (await click(D, 'to-wallet'), await balance(D)) === heldD,
+    `E, out of date, pays D the coins B already paid D: D refuses it, says why, keeps its request on screen, and holds what it held: "${refusedSaid}"`)
+  const beforeE = await E.ev('open.wallet.balance() + 0')
+  ok(await drawn(E, 'frames-cancel'), 'under the moving codes, the payer can say they did not receive it')
+  await click(E, 'frames-cancel')
+  ok(await shown(E, 'cancel') && (await text(E, 'cancel-what')).endsWith(`to ${pw.address()}`), 'it asks first, naming the payment')
+  await click(E, 'cancel-back')
+  ok(await shown(E, 'frames') && await drawn(E, 'frames-cancel'), 'No, keep it goes back to the moving codes')
+  await click(E, 'frames-cancel'); await click(E, 'cancel-go')
+  await waitShown(E, 'wallet')
+  ok(/^Cancelled\./.test(await message(E)) && await balance(E) === allB && beforeE < allB, 'Yes, cancel it: its coins count again')
+  await click(E, 'w-history')
+  ok(await E.ev("[...document.querySelectorAll('#history-list li')].some(li => /cancelled: they did not receive it/.test(li.textContent) && !li.querySelector('button'))"),
+    'History says it was cancelled, with nothing to tap')
+  since = Date.now()
+  await click(B, 'w-backup-now')
+  const b4 = await savedFile(B, since, pre)
+  await click(E, 'to-wallet')
+  E.pick(b4); await click(E, 'w-add-coins')
+  await E.until("/^Backup saved/.test(document.getElementById('msg').textContent)", 10000, 'the backup')
+  ok(await balance(E) === await balance(B) && !/paid the same coins twice/.test(await text(E, 'w-twice')),
+    "E loads B's newest backup and holds what B holds, with no paid-twice warning from the cancelled payment")
+
   const refusal = /the server responded with a status of 400/
   ok(E.problems.filter(t => refusal.test(t)).length === 2, "E's browser logged the network's refusal once from each of the two relays")
   for (const c of phones) {

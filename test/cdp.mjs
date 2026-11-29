@@ -2,7 +2,8 @@
 /**
  * A headless Chromium driven through DevTools, for the browser tests: its own profile in the system's temp folder,
  * every outside host unresolvable, and all of it removed on close. A profile kept on close can be given to the next
- * Chromium, as a phone switched off and on keeps its storage; `tab()` opens another tab of the same browser.
+ * Chromium, as a phone switched off and on keeps its storage; `tab()` opens another tab of the same browser, in front,
+ * and closing it brings the first tab back to the front: a page behind another runs no animation frames.
  */
 import { spawn } from 'node:child_process'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -53,12 +54,17 @@ export async function chromium(name, { profile: kept = null } = {}) {
   let port = null
   for (let i = 0; i < 150 && port == null; i++) { await sleep(100); const f = join(profile, 'DevToolsActivePort'); if (existsSync(f)) port = readFileSync(f, 'utf8').split('\n')[0] }
   if (port == null) { proc.kill(); await rm(profile, { recursive: true, force: true }); throw new Error('Chromium did not start (set CHROMIUM to its path)') }
-  const newTab = async () => (await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json()).webSocketDebuggerUrl
-  const c = await connect(name, await newTab())
+  const newTab = async () => (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT' })).json()
+  const c = await connect(name, (await newTab()).webSocketDebuggerUrl)
   c.tab = async () => {
-    const t = await connect(`${name} (tab 2)`, await newTab())
+    const info = await newTab()
+    const t = await connect(`${name} (tab 2)`, info.webSocketDebuggerUrl)
     t.go = async url => { await t.send('Page.navigate', { url }); await t.until("document.readyState === 'complete'", 15000, 'the page') }
-    t.close = () => { try { t.ws.close() } catch { /* closed */ } }
+    t.close = async () => {
+      try { t.ws.close() } catch { /* closed */ }
+      await fetch(`http://127.0.0.1:${port}/json/close/${info.id}`)
+      await c.send('Page.bringToFront')
+    }
     return t
   }
   c.close = async ({ keep = false, hard = false } = {}) => {
