@@ -209,12 +209,14 @@ async function pay(payer, payee, amount, { typed = false } = {}) {
   await click(payer, 'pay-go')
   await waitShown(payer, 'frames')
   if (typed) ok(await payer.ev('__cameras') === 0, `${payer.name} pays ${payee.name}'s address typed in, without opening its camera`)
+  const caption = await text(payer, 'frames-caption')
+  ok(caption.startsWith(`Paid ${amount.toLocaleString('en-US')} sats`) && caption.endsWith('until their screen says ✓ Received.'), `${payer.name}'s screen says: ${caption}`)
   const parts = await text(payer, 'frames-count')
   await click(payee, 'ask-scan')
   await scanInto(payee, () => payer.ev("document.getElementById('frames-qr').innerHTML"))
   await waitShown(payee, 'result')
   const said = await text(payee, 'result-text')
-  ok(said === `✓ Paid: ${amount.toLocaleString('en-US')} sats (${(amount / 1e8).toFixed(8).replace(/0+$/, '')} BSV).`, `${payee.name} reads the payment from ${parts.toLowerCase()} and says: ${said}`)
+  ok(said === `✓ Received: ${amount.toLocaleString('en-US')} sats (${(amount / 1e8).toFixed(8).replace(/0+$/, '')} BSV).`, `${payee.name} reads the payment from ${parts.toLowerCase()} and says: ${said}`)
   await click(payee, 'to-wallet'); await click(payer, 'frames-done')
 }
 
@@ -631,8 +633,8 @@ try {
   await waitShown(R, 'result')
   const paidR = await text(R, 'result-text')
   await click(R, 'to-wallet')
-  ok(paidR === '✓ Paid: 3,000 sats (0.00003 BSV).' && await balance(R) === 3000 && await R.ev('__asks') === 1,
-    'a longer film completes the payment: ✓ Paid, R holds 3,000 sats, and the live camera was asked only once')
+  ok(paidR === '✓ Received: 3,000 sats (0.00003 BSV).' && await balance(R) === 3000 && await R.ev('__asks') === 1,
+    'a longer film completes the payment: ✓ Received, R holds 3,000 sats, and the live camera was asked only once')
   await click(B, 'frames-done')
 
   await click(R, 'w-pay'); await click(R, 'pay-scan')
@@ -650,7 +652,7 @@ try {
   await click(B, 'ask-scan')
   await scanInto(B, () => R.ev("document.getElementById('frames-qr').innerHTML"))
   await waitShown(B, 'result')
-  ok(await text(B, 'result-text') === '✓ Paid: 700 sats (0.000007 BSV).', 'and the payment goes back to a live camera: B is paid 700 sats')
+  ok(await text(B, 'result-text') === '✓ Received: 700 sats (0.000007 BSV).', 'and the payment goes back to a live camera: B is paid 700 sats')
   await click(R, 'frames-done'); await click(B, 'to-wallet')
 
   await click(R, 'w-ask'); await put(R, 'ask-amount', '100'); await click(R, 'ask-go'); await click(R, 'ask-scan')

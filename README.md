@@ -23,7 +23,7 @@ words into a copy you have not checked.
 | **Fund it** | Send coins to its address from any wallet. On an online device, give the address to **Make coins spendable offline**: as soon as the payment is in a block, it saves the coins with their proof to a file, and keeps counting to 6 confirmations. Copy it to the drive |
 | **In an emergency** | Copy PrepSV and the coins' file to your phone, open your wallet with its 12 words, and tap **Load offline coins** |
 | **Kept** | A wallet you open stays on the device: after a refresh, in another tab, or with the phone switched off and on, it opens again by itself, with what it holds. One with a passphrase asks for the passphrase instead of the words. **Close the wallet** keeps it, and **Open** lists the wallets kept |
-| **Pay** | The payee asks for an amount and shows a QR code. You scan it, or type or paste their address and the amount, and show the payment. The payee scans it and sees ✓ Paid. Where the browser will not give PrepSV the camera, the phone's camera app films the codes instead |
+| **Pay** | The payee asks for an amount and shows a QR code. You scan it, or type or paste their address and the amount, and show the payment. The payee scans it and sees ✓ Received. Where the browser will not give PrepSV the camera, the phone's camera app films the codes instead |
 | **Settle** | When the network is back, **Settle** sends every payment, oldest first, and fetches their proofs |
 | **Online** | An open wallet with a connection shows what the network holds for its address, payments not yet in a block included, and fetches their proofs |
 
