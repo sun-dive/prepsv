@@ -406,5 +406,22 @@ console.log('── 8 · a cold wallet\'s coins file ──')
   ok(!coinsOf(paidTwo.id).some(c => coinsOf(paidOne.id).includes(c)), "a copy that merges in the other copy's payment never pays the same coin again")
   one.merge(two); one.merge(two)
   ok(one.balance() === two.balance() && one.log.length === two.log.length && one.store.txs.size === two.store.txs.size, 'merging is the same from either side, and merging twice changes nothing')
+
+  const three = new P.Wallet(cold)
+  three.addCoins(P.readCoinFile(enc(kept.text)))
+  ok(three.notBackedUp().length === 0, 'coins loaded from a file are no payment to back up')
+  three.pay(them.address(), 700)
+  ok(three.notBackedUp().length === 1, 'a payment made is not backed up until a backup is saved')
+  three.backedUp = Date.now() + 1
+  const saved = new P.Wallet(cold, JSON.parse(JSON.stringify(three)))
+  ok(saved.backedUp === three.backedUp && saved.notBackedUp().length === 0, 'the time of the last backup is kept with the wallet')
+  three.pay(them.address(), 800)
+  const d1 = three.logDiff(saved), d2 = saved.logDiff(three)
+  ok(d1.added.length === 0 && d1.missing.length === 1 && d2.added.length === 1 && d2.missing.length === 0,
+    'a copy saved before a payment is found to lack it; the wallet holding it lacks nothing')
+  const fresh = new P.Wallet(cold)
+  fresh.merge(saved)
+  ok(fresh.backedUp === saved.backedUp && new P.Wallet(cold, JSON.parse(JSON.stringify(fresh))).backedUp === saved.backedUp && (saved.merge(fresh), saved.backedUp === three.backedUp),
+    'merging keeps the later of the two backup times')
 }
 done()

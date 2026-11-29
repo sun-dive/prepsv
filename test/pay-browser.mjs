@@ -15,12 +15,13 @@
  *   a wallet kept on the device: back after its browser is killed, in a second tab (never paying a coin twice), closed
  *   and opened again from the list, kept under its passphrase ·
  *   a browser that refuses the page a camera: the camera app films the moving codes and the request, and PrepSV reads
- *   the films, keeping what a short one held ·
+ *   the films, keeping what a short one held · a backup asked for after each payment, loaded as coins in another
+ *   browser, and an older one called out ·
  *   no script, policy or page errors
  *
  *   node test/pay-browser.mjs        (CHROMIUM=…, FIREFOX=… to choose the browsers)
  */
-import { mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, readdir, readFile, writeFile, stat, copyFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
@@ -170,6 +171,20 @@ async function openWallet(c, words) {
 
 const balance = async c => Number((await text(c, 'w-balance')).split(' ')[0].replace(/,/g, ''))
 
+let copies = 0
+async function savedFile(c, since, prefix) {
+  for (let t = 0; t < 10000; t += 100) {
+    for (const n of await readdir(c.downloads)) {
+      if (!n.startsWith(prefix) || n.endsWith('.crdownload') || (await stat(join(c.downloads, n))).mtimeMs < since) continue
+      const copy = join(c.downloads, `copy-${++copies}-${n}`)
+      await copyFile(join(c.downloads, n), copy)
+      return copy
+    }
+    await sleep(100)
+  }
+  throw new Error(`${c.name}: no ${prefix}… file saved`)
+}
+
 async function newest(c, prefix, ms = 10000) {
   for (let t = 0; t < ms; t += 100) {
     const f = (await readdir(c.downloads)).filter(n => n.startsWith(prefix) && !n.endsWith('.crdownload'))
@@ -216,7 +231,8 @@ async function pay(payer, payee, amount, { typed = false } = {}) {
   await scanInto(payee, () => payer.ev("document.getElementById('frames-qr').innerHTML"))
   await waitShown(payee, 'result')
   const said = await text(payee, 'result-text')
-  ok(said === `✓ Received: ${amount.toLocaleString('en-US')} sats (${(amount / 1e8).toFixed(8).replace(/0+$/, '')} BSV).`, `${payee.name} reads the payment from ${parts.toLowerCase()} and says: ${said}`)
+  ok(said === `✓ Received: ${amount.toLocaleString('en-US')} sats (${(amount / 1e8).toFixed(8).replace(/0+$/, '')} BSV).` && await drawn(payee, 'result-save'),
+    `${payee.name} reads the payment from ${parts.toLowerCase()}, says: ${said}, and asks for a backup`)
   await click(payee, 'to-wallet'); await click(payer, 'frames-done')
 }
 
@@ -269,6 +285,7 @@ try {
 
   console.log("4 · A pays B 30,000, then B pays A 5,000 from that unsettled coin, A's address typed in")
   await pay(A, B, 30000)
+  ok(await drawn(A, 'w-unsaved') && await drawn(B, 'w-unsaved'), 'after a payment, both wallets say they are not backed up since, with a button to save one')
   const fee1 = 100000 - 30000 - await balance(A)
   ok(await balance(B) === 30000 && fee1 > 0 && fee1 < 40, `balances: B 30,000; A paid a ${fee1}-sat fee`)
   await pay(B, A, 5000, { typed: true })
@@ -293,7 +310,10 @@ try {
 
   console.log('6 · back up, close and reopen')
   await click(A, 'w-backup')
-  const backup = JSON.parse(await readFile(await newest(A, 'prepsv-backup-'), 'utf8'))
+  const backupFile = await newest(A, 'prepsv-backup-')
+  const backup = JSON.parse(await readFile(backupFile, 'utf8'))
+  ok(new RegExp(`^prepsv-backup-${a.address.slice(0, 8)}-\\d{4}-\\d\\d-\\d\\d-\\d{4}\\.json$`).test(backupFile.split('/').pop()) && !(await drawn(A, 'w-unsaved')),
+    `the backup is named for its wallet and the minute it was saved (${backupFile.split('/').pop()}), and the wallet no longer asks for one`)
   ok(backup.prepsv === 'backup' && backup.data && !JSON.stringify(backup).includes(a.address), 'the backup is sealed: not even the address shows')
   const kept = await balance(A)
   await click(A, 'w-close'); await openWallet(A, a.words)
@@ -662,6 +682,43 @@ try {
   await watchFilm(junk)
   ok(/This browser could not play the film/.test(await offer()) && await shown(R, 'ask-2'), 'a file that is not a film says it could not be played, and offers Film again')
   await Rec.close()
+
+  console.log('16 · a backup after each payment, loaded as coins in another browser; an older one called out')
+  const pre = `prepsv-backup-${b.address.slice(0, 8)}-`
+  await click(B, 'to-wallet')
+  let since = Date.now()
+  ok(await drawn(B, 'w-unsaved'), 'B has paid and been paid since its last backup: the wallet says so')
+  await click(B, 'w-backup-now')
+  const b1 = await savedFile(B, since, pre)
+  ok(!(await drawn(B, 'w-unsaved')), 'Save a backup in that box saves one, and the box goes')
+  await B.ev(`synced(w => w.pay(${q(a.address)}, 400)).then(() => (drawWallet(), true))`)
+  ok(await drawn(B, 'w-unsaved'), 'a new payment brings the box back')
+  const heldB = await balance(B)
+  B.pick(b1); await click(B, 'w-add-coins')
+  await B.until("/older than this wallet/.test(document.getElementById('msg').textContent)", 10000, 'the warning')
+  ok(/^Backup saved \d+ \w+ \d{4}, \d\d:\d\d\. Nothing in it was new\. This backup is older than this wallet: it does not have 1 payment made since\./.test(await message(B)) &&
+    await balance(B) === heldB && await B.ev("document.getElementById('msg').classList.contains('bad')"),
+    `an older backup loaded as coins is called out in red, and nothing is lost: "${await message(B)}"`)
+  since = Date.now()
+  await click(B, 'w-backup-now')
+  const b2 = await savedFile(B, since, pre)
+  const E = await phone('E')
+  phones.push(E)
+  E.offline = true
+  await openWallet(E, b.words)
+  ok(await balance(E) === 0, "B's wallet opened in another browser holds nothing there")
+  E.pick(b2); await click(E, 'w-add-coins')
+  await E.until("/^Backup saved/.test(document.getElementById('msg').textContent)", 10000, 'the backup')
+  const logB = await B.ev('open.wallet.log.length')
+  ok(new RegExp(`^Backup saved .*\\. Added: ${logB} payments\\.$`).test(await message(E)) && await balance(E) === heldB &&
+    await E.ev("document.getElementById('msg').classList.contains('ok')") && !(await drawn(E, 'w-unsaved')),
+    `the newest backup, loaded as coins in the other browser, brings back every payment and the balance: "${await message(E)}"`)
+  E.pick(b1); await click(E, 'w-restore')
+  await E.until("/older than this wallet/.test(document.getElementById('msg').textContent)", 10000, 'the warning')
+  ok(await balance(E) === heldB, 'Restore a backup calls out an older one the same way')
+  E.pick(backupFile); await click(E, 'w-add-coins')
+  await E.until("/different wallet/.test(document.getElementById('msg').textContent)", 10000, 'the refusal')
+  ok(await balance(E) === heldB, "another wallet's backup is refused")
 
   const noNetwork = /net::ERR_INTERNET_DISCONNECTED|CORS request did not succeed\)\. Status code: \(null\)/
   for (const c of phones) {

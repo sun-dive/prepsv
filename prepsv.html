@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BpNZgy75VMXdfCPQG1iTdEk8mAaTD8regFvoa6fPUvY=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-j3x2y/8jvVu5SoBckUxsZCiqJECTql1i1nhBim+UFpw='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-G+P/wtav/kd3r5YCbopDkLx6H6N+Re4WA/31ZB4Jxpw=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-Uaj4ptXQjeTVzvcY3sIFQ01MzvfaPZK4imZ0Ndx09Ig='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -177,6 +177,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
     <div id="w-net" class="muted small"></div>
     <div id="w-disputed" class="bad small" hidden></div>
   </div>
+  <div id="w-unsaved" class="card warn" hidden><p>Not backed up since the last payment. Save a backup now, so it cannot be lost.</p><button id="w-backup-now">Save a backup</button></div>
   <button id="w-ask">Ask to be paid</button>
   <button id="w-pay">Pay</button>
   <button id="w-add-coins" class="second">Load offline coins</button>
@@ -229,6 +230,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 
 <section id="result" hidden>
   <p id="result-text" class="big"></p>
+  <div id="result-save" class="card warn" hidden><p>Save a backup now, so this payment cannot be lost.</p><button id="result-backup">Save a backup</button></div>
 </section>
 
 <section id="history" hidden>
@@ -4850,12 +4852,19 @@ class Wallet {
     this.settled = new Set(state.settled ?? [])
     this.disputed = new Set(state.disputed ?? [])
     this.conflicts = state.conflicts ?? []
+    this.backedUp = state.backedUp ?? 0
   }
   toJSON() {
     const txs = {}
     for (const [id, e] of this.store.txs) txs[id] = { raw: toHex(e.raw), bump: e.bump ? toHex(writeBump(e.bump)) : null }
     return { v: 1, address: this.address, txs, headers: [...this.store.headers.values()].map(toHex), log: this.log,
-      settled: [...this.settled], disputed: [...this.disputed], conflicts: this.conflicts }
+      settled: [...this.settled], disputed: [...this.disputed], conflicts: this.conflicts, backedUp: this.backedUp }
+  }
+  notBackedUp() { return this.log.filter(e => !e.network && e.time > this.backedUp) }
+  logDiff(other) {
+    const key = e => e.txid + e.dir
+    const mine = new Set(this.log.map(key)), theirs = new Set(other.log.map(key))
+    return { added: other.log.filter(e => !mine.has(key(e))), missing: this.log.filter(e => !theirs.has(key(e))) }
   }
   spentBy() {
     const m = new Map()
@@ -4887,6 +4896,7 @@ class Wallet {
     for (const id of other.settled) this.settled.add(id)
     for (const id of other.disputed) this.disputed.add(id)
     for (const c of other.conflicts) if (!this.conflicts.some(x => x.coin === c.coin && x.second === c.second)) this.conflicts.push(c)
+    this.backedUp = Math.max(this.backedUp, other.backedUp)
     this.log.sort((a, b) => a.time - b.time)
   }
   addCoins(file) {
@@ -5726,6 +5736,7 @@ function drawWallet() {
   const u = w.unsettled().length
   $('w-unsettled').textContent = u ? `${u} payment${u > 1 ? 's' : ''} not yet sent to the network.` : 'Everything is sent to the network.'
   $('w-disputed').hidden = w.conflicts.length === 0
+  $('w-unsaved').hidden = w.notBackedUp().length === 0
   $('w-disputed').textContent = w.conflicts.length ? `${w.conflicts.length} coin${w.conflicts.length > 1 ? 's were' : ' was'} paid to you twice. See History.` : ''
 }
 
@@ -5744,6 +5755,8 @@ $('w-add-coins').onclick = async () => {
   const f = await pickFile()
   if (!f) return
   try {
+    const backup = backupIn(f.bytes)
+    if (backup) { await loadBackup(backup); return }
     const coins = P.readCoinFile(f.bytes)
     const got = await synced(w => w.addCoins(coins))
     showWallet()
@@ -5768,6 +5781,7 @@ $('ask-scan').onclick = () => scan('payment', async bytes => {
   try {
     const r = await synced(w => w.receive(bytes, asked))
     show('result')
+    $('result-save').hidden = !!r.already
     if (r.already) { $('result-text').textContent = 'You already have this payment.'; return }
     $('result-text').textContent = r.conflicts.length
       ? `Received ${amountText(r.paid)}, but a coin in it was already paid to you in another payment. It is kept as evidence and not counted.`
@@ -5891,27 +5905,46 @@ $('w-settle').onclick = async () => {
 }
 
 $('w-backup').onclick = () => saveBackup()
+$('w-backup-now').onclick = () => saveBackup()
+$('result-backup').onclick = () => saveBackup()
 $('make-backup').onclick = () => saveBackup()
+const pad2 = n => String(n).padStart(2, '0')
+const stamp = t => { const d = new Date(t); return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}` }
+const when = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 async function saveBackup() {
   if (!open) return
-  await synced()
+  const t = Date.now()
+  await synced(w => { w.backedUp = Math.max(w.backedUp, t) })
   const rec = await P.seal(open.key, open.wallet.toJSON())
-  download(`prepsv-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ prepsv: 'backup', v: 1, id: open.id, ...rec }) + '\n', 'application/json')
+  download(`prepsv-backup-${open.wallet.address.slice(0, 8)}-${stamp(t)}.json`, JSON.stringify({ prepsv: 'backup', v: 1, id: open.id, ...rec }) + '\n', 'application/json')
   say('Backup saved. Only the open wallet\'s 12 words (and passphrase) can open it.', 'ok')
+  $('result-save').hidden = true
+  if (!$('wallet').hidden) drawWallet()
+}
+
+function backupIn(bytes) {
+  try { const j = JSON.parse(new TextDecoder().decode(bytes)); return j?.prepsv === 'backup' ? j : null } catch { return null }
+}
+async function loadBackup(j) {
+  if (j.id !== open.id) throw new Error('that backup belongs to a different wallet')
+  const old = new P.Wallet(open.wallet.signer, await P.unseal(open.key, j))
+  let diff = null
+  await synced(w => { diff = w.logDiff(old); w.merge(old) })
+  showWallet()
+  const n = diff.added.length, m = diff.missing.length
+  const said = (old.backedUp ? `Backup saved ${when(old.backedUp)}. ` : 'Backup loaded. ') +
+    (n ? `Added: ${n} payment${n > 1 ? 's' : ''}.` : 'Nothing in it was new.')
+  if (m) say(`${said} This backup is older than this wallet: it does not have ${m} payment${m > 1 ? 's' : ''} made since. Nothing was lost, but keep the newest backup.`, 'bad')
+  else say(said, 'ok')
 }
 
 $('w-restore').onclick = async () => {
   const f = await pickFile()
   if (!f) return
   try {
-    const j = JSON.parse(new TextDecoder().decode(f.bytes))
-    if (j.prepsv !== 'backup') throw new Error('that is not a PrepSV backup')
-    if (j.id !== open.id) throw new Error('that backup belongs to a different wallet')
-    const state = await P.unseal(open.key, j)
-    const old = new P.Wallet(open.wallet.signer, state)
-    await synced(w => w.merge(old))
-    showWallet()
-    say('Backup restored.', 'ok')
+    const j = backupIn(f.bytes)
+    if (!j) throw new Error('that is not a PrepSV backup')
+    await loadBackup(j)
   } catch (e) { fail(e) }
 }
 

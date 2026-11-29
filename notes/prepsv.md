@@ -124,6 +124,14 @@ Every page opened from a file shares one storage: another HTML file opened later
   not the wallet's. An address carries a checksum, checked before anything is signed, so a mistyped one is refused:
   `test/core.mjs` changes each of its characters to every other and finds none accepted. Paying a typed address opens
   no camera, so a device without one can pay.
+- **Backups.** A payment sent or received, made here and not seen on the network, is not backed up until a backup is
+  saved after it (`Wallet.notBackedUp`, against `backedUp`, the time of the last backup, kept with the wallet; merging
+  keeps the later). The wallet screen then shows a red box with **Save a backup**, and ✓ Received shows one under it.
+  The file is `prepsv-backup-<first 8 of the address>-<YYYY-MM-DD-HHMM>.json`, local time; its contents stay sealed.
+  **Load offline coins** takes a backup as well as a coins file, and **Restore a backup** does the same: it says when
+  the backup was saved and how many payments it added, and in red when this wallet holds payments the backup does not
+  (`Wallet.logDiff`). Merging adds and never removes, so an older backup loses nothing; it can only say it is older than
+  this copy, not than a copy in another browser.
 - Make coins spendable offline is filled in with the active wallet's address, else the address being checked. The
   payments found for one address are shown only while the box holds that address.
 - Making a wallet, the passphrase sits in a highlighted box, strongly advised; it stays optional.
