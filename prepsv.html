@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BpNZgy75VMXdfCPQG1iTdEk8mAaTD8regFvoa6fPUvY=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-LeM+t9wBHOscUAuNwlpSpQuc23yrwngcV7IvM2ZLLPI='; style-src 'sha256-/1l5kjYztAxsxxkSsmOAJKOrjdRajCz1jzysndcUtWI='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-BpNZgy75VMXdfCPQG1iTdEk8mAaTD8regFvoa6fPUvY=' 'sha256-NqTmkZLwH/wKZ+WzSc8XHC0Bbd5cLG8U/TIfJxr9Rso=' 'sha256-LeM+t9wBHOscUAuNwlpSpQuc23yrwngcV7IvM2ZLLPI='; style-src 'sha256-AwAfnJPlEsa3VC7RjtlKsxKLhZidMNu1j4ztwrvBLe8='; img-src data: blob:; media-src blob: mediastream:; connect-src https://api.whatsonchain.com https://bananablocks.com; form-action 'none'; base-uri 'none'">
 <title>PrepSV</title>
 <style>
 :root { --bg: #fbfaf7; --fg: #1b1b1b; --muted: #5c5c5c; --line: #dcd8cf; --card: #ffffff; --accent: #1f5c3a; --accentfg: #ffffff; --ok: #1d6b34; --bad: #a3261b; color-scheme: light }
@@ -11,12 +11,11 @@
 * { box-sizing: border-box }
 body { margin: 0 auto; max-width: 34em; padding: 16px; background: var(--bg); color: var(--fg); font: 18px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif }
 [hidden] { display: none !important }
-header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 12px }
-header button.small { margin: 0 }
-#version { margin-left: auto }
-#active { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 8px 12px; margin: 0 0 12px; border: 2px solid var(--accent) }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 12px }
+header button.small { margin: 0; padding: 6px 10px }
+@media (max-width: 380px) { header h1 { font-size: 23px } header button.small { font-size: 14px; padding: 6px 8px } }
+#active { padding: 8px 12px; margin: 0 0 12px; border: 2px solid var(--accent) }
 #active-address { font-size: 16px; font-weight: 600 }
-#active button { margin: 0 }
 #kept-list button { text-align: left; margin: 8px 0; padding: 12px }
 #kept-list .mono { font-size: 14px }
 #kept-list button.chosen { border: 2px solid var(--accent) }
@@ -69,8 +68,8 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 </style>
 </head>
 <body>
-<header><h1 id="to-root" role="button" tabindex="0" aria-label="Main menu">PrepSV</h1><button id="to-menu" class="second small" hidden>Return to main menu</button><span class="muted small" id="version"></span></header>
-<div id="active" class="card" hidden><div><div id="active-kind" class="muted small"></div><div id="active-address" class="mono"></div></div><button id="to-wallet" class="second small" hidden>Return to wallet</button></div>
+<header><h1 id="to-root" role="button" tabindex="0" aria-label="Main menu">PrepSV</h1><button id="to-wallet" class="second small" hidden>Wallet Menu</button><button id="to-menu" class="second small" hidden>Main Menu</button></header>
+<div id="active" class="card" hidden><div id="active-kind" class="muted small"></div><div id="active-address" class="mono"></div></div>
 <div id="watching" class="msg small" hidden></div>
 <div id="msg" class="msg" hidden></div>
 <main>
@@ -272,7 +271,7 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
 
 </main>
 <datalist id="wordlist"></datalist>
-<footer>PrepSV runs only on this device. Apache License 2.0.</footer>
+<footer>PrepSV <span id="version"></span> runs only on this device. Apache License 2.0.</footer>
 <script id="core">
 'use strict'
 const PrepSV = (() => {

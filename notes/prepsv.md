@@ -108,12 +108,13 @@ Every page opened from a file shares one storage: another HTML file opened later
   of every other screen. The coins file is saved by itself as soon as a payment is in a block, and again only if what it
   holds changes: another payment, a replaced block, or a coin spent. A spent coin is said in red, with the new file to
   put on the drive. **Save the coins file again** is there for a browser that refused the first save.
-- **Return to main menu** sits in the header beside PrepSV, on every screen but home, made, pay, frames and scan. It
-  always goes to the main menu; an open wallet stays open. `[hidden]` is `display: none !important`: without it, the
+- **Wallet Menu** and **Main Menu** sit in the header beside PrepSV. Main Menu is on every screen but home, made, pay,
+  frames and scan, and always goes to the main menu; an open wallet stays open. Wallet Menu is there while a wallet is
+  open, on every screen but the wallet itself and a payment or scan under way. Below 380 px the header is set a size
+  smaller, so all three fit on one line from 340 px. The version is in the footer. `[hidden]` is `display: none !important`: without it, the
   page's own `button { display: block }` draws a hidden button anyway.
 - The active wallet is named by its address under the header, on every screen: the open wallet ("Wallet"), or else
-  the wallet last made in this page ("New wallet", its address only, never kept). With a wallet open, the bar has
-  **Return to wallet**, on every screen but the wallet itself and a payment or scan under way, and OPEN EMERGENCY
+  the wallet last made in this page ("New wallet", its address only, never kept). With a wallet open, OPEN EMERGENCY
   WALLET goes back to it. Opening a wallet replaces a made one; making a wallet closes an open one, after a red box on
   Make a new wallet says so and offers a backup.
 - **Close the wallet** sets it aside: it stays kept. The Open screen lists the wallets kept on this device, latest
