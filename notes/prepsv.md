@@ -120,6 +120,7 @@ Every page opened from a file shares one storage: another HTML file opened later
   first; one tap opens one, or asks for its passphrase first.
 - Make coins spendable offline is filled in with the active wallet's address, else the address being checked. The
   payments found for one address are shown only while the box holds that address.
+- Making a wallet, the passphrase sits in a highlighted box, strongly advised; it stays optional.
 - Every passphrase box has a Show button, and changing screen covers it again. The boxes turn off capitalising,
   correcting and spell-checking, since a phone that capitalises a shown passphrase makes a different wallet. On Open,
   the passphrase has its own bordered box under the words, saying what a missing one does.

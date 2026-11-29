@@ -391,6 +391,8 @@ try {
   await click(C, 'w-close'); await click(C, 'go-open')
   ok(await C.ev("!!document.getElementById('open-pass').closest('.card.pass') && getComputedStyle(document.getElementById('open-pass').closest('.card')).borderTopWidth === '2px'"),
     'on Open, the passphrase has its own highlighted box under the words')
+  ok(await C.ev("(c => !!c && c.contains(document.getElementById('pass-2')) && /strongly advised/.test(c.textContent))(document.getElementById('pass-1').closest('.card.pass'))"),
+    'making a wallet, the passphrase is strongly advised, in a highlighted box')
   const kind = (c, id) => c.ev(`document.getElementById(${q(id)}).type`)
   const reveal = (c, id) => c.ev(`document.querySelector('[data-reveal=${q(id)}]').click(), document.querySelector('[data-reveal=${q(id)}]').textContent`)
   for (const id of ['open-pass', 'pass-1', 'pass-2']) {

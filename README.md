@@ -19,7 +19,7 @@ words into a copy you have not checked.
 
 | | |
 |---|---|
-| **Make a wallet** | Under **Set up PrepSV cold storage wallet**, on a device in flight mode. PrepSV shows 12 words; you write them down and type them back. No wallet exists until all 12 match. A passphrase is optional |
+| **Make a wallet** | Under **Set up PrepSV cold storage wallet**, on a device in flight mode. PrepSV shows 12 words; you write them down and type them back. No wallet exists until all 12 match. A passphrase is optional, and strongly advised |
 | **Fund it** | Send coins to its address from any wallet. On an online device, give the address to **Make coins spendable offline**: as soon as the payment is in a block, it saves the coins with their proof to a file, and keeps counting to 6 confirmations. Copy it to the drive |
 | **In an emergency** | Copy PrepSV and the coins' file to your phone, open your wallet with its 12 words, and tap **Load offline coins** |
 | **Kept** | A wallet you open stays on the device: after a refresh, in another tab, or with the phone switched off and on, it opens again by itself, with what it holds. One with a passphrase asks for the passphrase instead of the words. **Close the wallet** keeps it, and **Open** lists the wallets kept |

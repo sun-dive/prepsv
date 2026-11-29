@@ -124,9 +124,13 @@ footer { margin-top: 28px; color: var(--muted); font-size: 14px }
     <button id="check-go">Check my words</button>
   </div>
   <div id="make-4" hidden>
-    <p>A passphrase is optional. If you add one, you need the words and the passphrase to open the wallet, and if you forget it the coins are gone. Leave both empty for none.</p>
-    <p class="reveal"><input id="pass-1" type="password" placeholder="Passphrase (optional)" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="second small" data-reveal="pass-1">Show</button></p>
-    <p class="reveal"><input id="pass-2" type="password" placeholder="The same passphrase again" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="second small" data-reveal="pass-2">Show</button></p>
+    <div class="card pass">
+      <b>Set a passphrase: strongly advised</b>
+      <p class="small">With a passphrase, this device asks for it before the wallet opens, and the 12 words alone open nothing. You need the words and the passphrase to open the wallet anywhere. Write it down too: if you forget it, the coins are gone.</p>
+      <p class="reveal"><input id="pass-1" type="password" placeholder="Passphrase" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="second small" data-reveal="pass-1">Show</button></p>
+      <p class="reveal"><input id="pass-2" type="password" placeholder="Passphrase again" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="second small" data-reveal="pass-2">Show</button></p>
+    </div>
+    <p class="muted small">Leave both empty for no passphrase.</p>
     <button id="pass-go">Make my wallet</button>
   </div>
 </section>
